@@ -603,6 +603,12 @@ MASK_MASKED, MASK_NO_TRANSCRIPT, MASK_NOT_COVERED, MASK_NOT_ANNOTATED = (
 _LOCUS_CHROM_POS = re.compile(r"^([^:]+):(\d+)")
 
 
+def _contig(name: str) -> str:
+    """Contig name without the `chr` prefix (`MT` = `M`), so `1` and `chr1` compare equal."""
+    name = name[3:] if name.lower().startswith("chr") else name
+    return "M" if name == "MT" else name
+
+
 class SpliceBoundaries:
     """Per-transcript splice sites (build_splice_boundary_table.py): {ENST: (chrom, acceptors, donors)}.
     Site sets are parsed on first use, so only the transcripts present in the data cost anything."""
@@ -614,7 +620,7 @@ class SpliceBoundaries:
             raise ValueError(f"Splice boundary table {path} lacks columns {missing}")
         if table.transcript_id.duplicated().any():
             raise ValueError(f"Splice boundary table {path} repeats {table.transcript_id[table.transcript_id.duplicated()].iloc[0]}")
-        self._raw = dict(zip(table.transcript_id, zip(table.chrom, table.acceptors, table.donors)))
+        self._raw = dict(zip(table.transcript_id, zip(table.chrom.map(_contig), table.acceptors, table.donors)))
         self._parsed = {}
 
     def get(self, transcript: str):
@@ -636,12 +642,14 @@ def load_splice_boundaries(path: str) -> SpliceBoundaries:
 def mask_spliceai_custom(data: pd.DataFrame, boundaries: SpliceBoundaries = None) -> pd.DataFrame:
     """Add `spliceai_custom_masked_{DS_AG,DS_AL,DS_DG,DS_DL,MAX}` and `spliceai_custom_masked_status`.
 
-    SpliceAI's mask applied after the fact against the row transcript's own GENCODE 45 splice sites: a gain
-    (DS_AG/DS_DG) lands on an annotated acceptor/donor -> 0.0; a loss (DS_AL/DS_DL) NOT on one -> 0.0. Sites are the
+    SpliceAI's masking rule applied to every annotated splice site of the row transcript's own GENCODE 45 model
+    (not SpliceAI's single-nearest-boundary `-M 1`): a gain (DS_AG/DS_DG) lands on an annotated acceptor/donor -> 0.0;
+    a loss (DS_AL/DS_DL) NOT on one -> 0.0. Sites are the
     acceptors of exons 2..n and the donors of exons 1..n-1 (strand-aware); TSS/TES are not splice sites. Position
     of a site = POS + DP. The raw `spliceai_custom_*` columns are not touched.
     status: `masked` (scores present), `not_covered` (no raw score for the row), `no_transcript_exons` (row
     transcript missing from the table or on another chromosome), `not_annotated` (no table given).
+    Contig names compare without the `chr` prefix.
     """
     n = len(data)
     out = {c: np.full(n, np.nan) for c in SPLICEAI_MASKED_COLS}
@@ -660,7 +668,7 @@ def mask_spliceai_custom(data: pd.DataFrame, boundaries: SpliceBoundaries = None
             m = _LOCUS_CHROM_POS.match(str(loci[i]))
             feat = features[i]
             site = None if m is None or is_missing(feat) else boundaries.get(strip_version(str(feat)))
-            if site is None or site[0] != m.group(1):
+            if site is None or site[0] != _contig(m.group(1)):
                 status[i] = MASK_NO_TRANSCRIPT
                 continue
             pos, (_, acc, don) = int(m.group(2)), site

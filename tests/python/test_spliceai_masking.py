@@ -146,6 +146,14 @@ def test_negative_dp_and_single_exon_transcript(table):
     assert cols(out, 1) == [0.4, 0.0, 0.5, 0.0, 0.5]      # no junctions: every loss is zeroed, gains stay
 
 
+def test_contig_prefix_does_not_matter(table):
+    out = run_mask([entry("ENST0001", 195, (0, 0, 0, 0.8), (0, 0, 0, 5), chrom="1"),      # table says chr1
+                    entry("ENST0001", 195, (0, 0, 0, 0.8), (0, 0, 0, 5), chrom="chr1"),
+                    entry("ENST0001", 195, (0, 0, 0, 0.8), (0, 0, 0, 5), chrom="2")], table)
+    assert list(out["spliceai_custom_masked_status"]) == ["masked", "masked", "no_transcript_exons"]
+    assert cols(out, 0)[3] == cols(out, 1)[3] == 0.8
+
+
 def test_statuses_keep_zero_distinct_from_missing(table):
     rows = [
         entry("ENST0001", 195, (0, 0, 0, 0.8), (0, 0, 0, 7)),                       # scored, masked to 0.0
