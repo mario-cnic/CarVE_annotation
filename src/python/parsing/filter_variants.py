@@ -21,7 +21,7 @@ try:
         SPLICING_COLUMNS, NEW_SPIP_COLUMNS, NEW_PANGOLIN_COLUMNS, NEW_BRANCHPOINT_COLUMNS,
         NEW_MAXENTSCAN_COLUMNS,
         parse_spip, decode_splicevault_prediction, parse_splicevault, parse_pangolin,
-        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom,
+        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
         build_spliceMAX, _extract_spliceai_details, _extract_spliceai_score,
     )
     from .modules.predictors import (
@@ -61,7 +61,7 @@ except ImportError:
         SPLICING_COLUMNS, NEW_SPIP_COLUMNS, NEW_PANGOLIN_COLUMNS, NEW_BRANCHPOINT_COLUMNS,
         NEW_MAXENTSCAN_COLUMNS,
         parse_spip, decode_splicevault_prediction, parse_splicevault, parse_pangolin,
-        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom,
+        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
         build_spliceMAX, _extract_spliceai_details, _extract_spliceai_score,
     )
     from modules.predictors import (
@@ -193,6 +193,13 @@ def argparsing() -> argparse.ArgumentParser:
              "without it NMD_STATUS is not_annotated",
     )
     parser.add_argument(
+        "--splice-boundary-table",
+        type=str,
+        default=None,
+        help="resources/splice_boundaries.*.tsv.gz (per-transcript GENCODE splice sites for the masked SpliceAI "
+             "columns); without it spliceai_custom_masked_status is not_annotated",
+    )
+    parser.add_argument(
         "--skip_quality_filter",
         action="store_true",
         help="Skip quality filter, this may lead to false positives in the results",
@@ -276,6 +283,8 @@ def main(args: list[str] | None):
         "spliceai_custom_DP_DG",
         "spliceai_custom_DP_DL",
         "spliceai_custom_SYMBOL",
+        "spliceai_custom_masked_MAX",
+        "spliceai_custom_masked_status",
         "SPiP_interpretation",
         "SPiP_prediction",
         "SPiP_score",
@@ -418,7 +427,9 @@ def transform(data, args, state, pedigree, first_cols, coordinates=None):
             state["identity"] = GeneIdentity(args.spliceai_symbol_map, args.hgnc_table, args.enst_spip_map)
         identity = state["identity"]
 
-    data = parse_spliceai_custom(data, identity=identity)
+    if args.splice_boundary_table and "splice_boundaries" not in state:
+        state["splice_boundaries"] = load_splice_boundaries(args.splice_boundary_table)
+    data = parse_spliceai_custom(data, identity=identity, boundaries=state.get("splice_boundaries"))
     data = build_spliceMAX(data, SPLICING_COLUMNS)
 
     data = parse_spip(data, identity=identity)

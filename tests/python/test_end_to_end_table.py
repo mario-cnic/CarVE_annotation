@@ -73,7 +73,8 @@ def tables(tmp_path_factory):
               "--enst-spip-map", RES / "enst_to_spip_nm.grch38.gencode45.tsv",
               "--dbnsfp-aligned-columns", RES / "dbnsfp_transcript_aligned_columns.txt",
               "--gene-constraint-table", RES / "gnomad_v4.1.2_gene_constraint.grch38.tsv",
-              "--transcript-exon-table", RES / "transcript_exons.grch38.gencode45.tsv", "--skip_quality_filter"]
+              "--transcript-exon-table", RES / "transcript_exons.grch38.gencode45.tsv",
+              "--splice-boundary-table", RES / "splice_boundaries.grch38.gencode45.tsv.gz", "--skip_quality_filter"]
     out = {}
     for name, extra in (("whole", []), ("chunk1", ["--chunk-rows", "1"]), ("chunk2", ["--chunk-rows", "2"])):
         run(REPO / "src/python/parsing/filter_variants.py", *common, "--output", f"{name}.pq", *extra)
@@ -106,6 +107,9 @@ def test_row_contracts(tables):
     assert not {"NEW_IMPACT", "QC_STATUS", "QC_DETAIL"} & set(tables["final"].columns)    # computed by Module 3
     assert {"NMD_STATUS", "NMD_RULE", "NMD_PTC_BASIS"} <= set(tables["final"].columns)
     assert (tables["final"]["NMD_STATUS"] != "not_annotated").all()                # exon table passed through
+    assert (mane["spliceai_custom_masked_status"], other["spliceai_custom_masked_status"]) == ("masked", "no_transcript_exons")
+    assert mane["spliceai_custom_MAX"] == 0.02 and mane["spliceai_custom_masked_DS_DG"] == 0.02   # raw kept; cryptic gain kept
+    assert mane["spliceai_custom_masked_MAX"] == 0.02 and pd.isna(other["spliceai_custom_masked_MAX"])
 
 
 def test_module3_input_columns_present(tables):

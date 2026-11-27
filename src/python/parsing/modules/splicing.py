@@ -594,13 +594,103 @@ def _spliceai_entries(raw):
     return out
 
 
-def parse_spliceai_custom(data: pd.DataFrame, identity: GeneIdentity = None) -> pd.DataFrame:
+SPLICEAI_MASKED_COLS = [
+    "spliceai_custom_masked_DS_AG", "spliceai_custom_masked_DS_AL", "spliceai_custom_masked_DS_DG",
+    "spliceai_custom_masked_DS_DL", "spliceai_custom_masked_MAX",
+]
+MASK_MASKED, MASK_NO_TRANSCRIPT, MASK_NOT_COVERED, MASK_NOT_ANNOTATED = (
+    "masked", "no_transcript_exons", "not_covered", "not_annotated")
+_LOCUS_CHROM_POS = re.compile(r"^([^:]+):(\d+)")
+
+
+class SpliceBoundaries:
+    """Per-transcript splice sites (build_splice_boundary_table.py): {ENST: (chrom, acceptors, donors)}.
+    Site sets are parsed on first use, so only the transcripts present in the data cost anything."""
+
+    def __init__(self, path: str):
+        table = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+        missing = [c for c in ["transcript_id", "chrom", "acceptors", "donors"] if c not in table.columns]
+        if missing:
+            raise ValueError(f"Splice boundary table {path} lacks columns {missing}")
+        if table.transcript_id.duplicated().any():
+            raise ValueError(f"Splice boundary table {path} repeats {table.transcript_id[table.transcript_id.duplicated()].iloc[0]}")
+        self._raw = dict(zip(table.transcript_id, zip(table.chrom, table.acceptors, table.donors)))
+        self._parsed = {}
+
+    def get(self, transcript: str):
+        """(chrom, acceptor set, donor set) for an unversioned ENST, or None."""
+        hit = self._parsed.get(transcript)
+        if hit is None:
+            raw = self._raw.get(transcript)
+            if raw is None:
+                return None
+            hit = self._parsed[transcript] = (
+                raw[0], frozenset(int(x) for x in raw[1].split(",") if x), frozenset(int(x) for x in raw[2].split(",") if x))
+        return hit
+
+
+def load_splice_boundaries(path: str) -> SpliceBoundaries:
+    return SpliceBoundaries(path)
+
+
+def mask_spliceai_custom(data: pd.DataFrame, boundaries: SpliceBoundaries = None) -> pd.DataFrame:
+    """Add `spliceai_custom_masked_{DS_AG,DS_AL,DS_DG,DS_DL,MAX}` and `spliceai_custom_masked_status`.
+
+    SpliceAI's mask applied after the fact against the row transcript's own GENCODE 45 splice sites: a gain
+    (DS_AG/DS_DG) lands on an annotated acceptor/donor -> 0.0; a loss (DS_AL/DS_DL) NOT on one -> 0.0. Sites are the
+    acceptors of exons 2..n and the donors of exons 1..n-1 (strand-aware); TSS/TES are not splice sites. Position
+    of a site = POS + DP. The raw `spliceai_custom_*` columns are not touched.
+    status: `masked` (scores present), `not_covered` (no raw score for the row), `no_transcript_exons` (row
+    transcript missing from the table or on another chromosome), `not_annotated` (no table given).
+    """
+    n = len(data)
+    out = {c: np.full(n, np.nan) for c in SPLICEAI_MASKED_COLS}
+    status = np.full(n, MASK_NOT_ANNOTATED, dtype=object)
+    if boundaries is not None and "spliceai_custom_MAX" in data.columns:
+        def col(name):
+            return pd.to_numeric(data[name], errors="coerce").to_numpy(dtype=float)
+
+        ds = [col(f"spliceai_custom_DS_{k}") for k in ("AG", "AL", "DG", "DL")]
+        dp = [col(f"spliceai_custom_DP_{k}") for k in ("AG", "AL", "DG", "DL")]
+        raw_max = col("spliceai_custom_MAX")
+        features = data["Feature"].tolist() if "Feature" in data.columns else [None] * n
+        loci = data["Locus"].tolist() if "Locus" in data.columns else [None] * n
+        status[:] = MASK_NOT_COVERED
+        for i in np.flatnonzero(~np.isnan(raw_max)):
+            m = _LOCUS_CHROM_POS.match(str(loci[i]))
+            feat = features[i]
+            site = None if m is None or is_missing(feat) else boundaries.get(strip_version(str(feat)))
+            if site is None or site[0] != m.group(1):
+                status[i] = MASK_NO_TRANSCRIPT
+                continue
+            pos, (_, acc, don) = int(m.group(2)), site
+            vals = []
+            for k, (sites, gain) in enumerate(((acc, True), (acc, False), (don, True), (don, False))):
+                d, p = ds[k][i], dp[k][i]
+                if np.isnan(d) or np.isnan(p):
+                    v = np.nan
+                else:
+                    on_site = (pos + int(p)) in sites
+                    v = (0.0 if on_site else d) if gain else (d if on_site else 0.0)
+                out[SPLICEAI_MASKED_COLS[k]][i] = v
+                vals.append(v)
+            valid = [v for v in vals if not np.isnan(v)]
+            out["spliceai_custom_masked_MAX"][i] = max(valid) if valid else np.nan
+            status[i] = MASK_MASKED if valid else MASK_NOT_COVERED
+    for c in SPLICEAI_MASKED_COLS:
+        data[c] = out[c]
+    data["spliceai_custom_masked_status"] = status
+    return data
+
+
+def parse_spliceai_custom(data: pd.DataFrame, identity: GeneIdentity = None, boundaries: SpliceBoundaries = None) -> pd.DataFrame:
     """Unpack custom SpliceAI (-D 4999 / ~10kb window) predictions, gene-matched and allele-matched.
 
     The value holds one entry per gene the variant touches (joined by '&' in the table). A row takes
     the entry for its own gene -- resolved from SpliceAI's symbol to an Ensembl gene ID by coordinates
     AND HGNC (see gene_identity.GeneIdentity) -- for the row's ALT allele. No other gene's score is
-    used. Adds `spliceai_custom_match` and `spliceai_custom_anygene_MAX`.
+    used. Adds `spliceai_custom_match`, `spliceai_custom_anygene_MAX` and, from `boundaries`, the
+    `spliceai_custom_masked_*` columns (mask_spliceai_custom).
     """
     col = "SpliceAI"
     if col not in data.columns:
@@ -642,6 +732,7 @@ def parse_spliceai_custom(data: pd.DataFrame, identity: GeneIdentity = None) -> 
         data[c] = extracted[c]
     data["spliceai_custom_match"] = matches
     data["spliceai_custom_anygene_MAX"] = anymax
+    data = mask_spliceai_custom(data, boundaries)
     logger.info("Custom SpliceAI unpacking completed successfully")
     return data
 

@@ -1,0 +1,15 @@
+{
+ "built": "2026-11-27T16:23:06+01:00",
+ "gtf": "/home/mruizp/gencode_build/gencode.v45.annotation.gtf.gz",
+ "gtf_sha256": "56a166e4a43c934a1910c0d09dec786ac048862fc65130731d41f3c7f451ae68",
+ "transcripts": 252930,
+ "single_exon": 26115,
+ "out_sha256": "d9c56c5a16c482dc175a85ab3d5083bc31d372b774194d5c1700131c3d28171c",
+ "argv": [
+  "src/python/build_splice_boundary_table.py",
+  "--gtf",
+  "/home/mruizp/gencode_build/gencode.v45.annotation.gtf.gz",
+  "--out",
+  "resources/splice_boundaries.grch38.gencode45.tsv.gz"
+ ]
+}
