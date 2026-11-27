@@ -675,6 +675,63 @@
           "text": "New tables no longer have `NEW_IMPACT`, `QC_STATUS` or `QC_DETAIL`. Module 3 computes all three itself. Everything else in the table is unchanged.\n\n- **Also removed:** the parser's `--classification dominant` option. The pipeline never used it, and it needed `NEW_IMPACT`.\n- **Columns Module 3 depends on are now protected.** The 18 columns it reads for impact and QC are listed in `resources/column_dictionary.md`. A test fails if one of them disappears from the table.\n- **Regression caught while writing that test:** removing the impact code also dropped the `CLINVAR_SELECTED_*` / `ClinVar_Stars` columns, which were a side effect of that code. They are now computed directly, and they stay.\n- **Local checks:**\n  - Rebuilt panel8 locally: same 1,015 rows as the SF-08 build, exactly these three columns removed, nothing else differs.\n  - Module 3 (`f5663ac`) scores both builds identically.\n  - Suite: 457 passed.\n- **To check:** the cluster fixture below. It passes if the table equals `sf08_fixture`'s minus the three columns.\n  `./run_annotate_vcf.sh -profile standard --annotation_cache_dir /mnt/scratch/mruizp/annotation_cache_test --input_vcf /data_lab_PGP/pipelines/annotation_pipeline_new/test_data/raw_vcfs/panel8_trio.vcf.gz --run_id sf09_fixture`\n\nCommit cb6d090, not pushed. The DEC-0008 note in carve-platform is written but not committed."
         }
       ]
+    },
+    {
+      "id": "PR-04",
+      "title": "Evaluate pre-argmax masked SpliceAI fork (or SpliceAI v3)",
+      "state": "proposed",
+      "group": "PR",
+      "at": "2026-11-27T11:23:25Z",
+      "by": "gemini",
+      "desc": "Standard SpliceAI (`spliceai/utils.py:181-197`) takes `argmax` over the full ±4,999 bp window before applying the mask, discarding the remaining 9,998 positions. As a result, when a masked site wins the global `argmax` (e.g. a strengthened annotated splice site), masking zeroes the score to `0.00` instead of surfacing a real secondary cryptic site elsewhere in the window. This happens identically whether running `-M 1` at inference or masking post-hoc from `-M 0`.\n\nGoal (future option): evaluate a forked `get_delta_scores` that masks the per-base `y_alt - y_ref` vector *before* `argmax` (using all GENCODE v45 exon boundaries, strand- and site-type-aware), and benchmark it against standard SpliceAI on real cohort variants (or revisit if a SpliceAI v3 becomes available).\n\nTrade-off: a pre-argmax fork is no longer 1:1 comparable with standard Illumina SpliceAI and would create a new cache `version_id` requiring cluster recomputation, so this is parked as a future comparison rather than a near-term change.\n\nDone when: a controlled comparison quantifies how often pre-argmax masking recovers genuine secondary cryptic/loss sites missed by standard SpliceAI at `-d 4999`, with a go/no-go decision on maintaining a forked predictor."
+    },
+    {
+      "id": "PR-05",
+      "title": "Evaluate SpliceAI 5k masking strategies (raw vs literal -M 1 vs GENCODE v45 multi-exon)",
+      "state": "done",
+      "group": "PR",
+      "at": "2026-11-27T12:38:35Z",
+      "by": "gemini",
+      "desc": "Inference and the score cache stay at mask=0 (raw), since mask=1 in SpliceAI utils.py is an exact post-hoc function of (POS, SYMBOL, DS_*, DP_*). Before adding masked columns to Module 2, compare four definitions on an existing annotated table (local script, no cluster runs):\n- raw (mask=0)\n- literal SpliceAI -M 1 (single nearest dist_exon_bdry in GENCODE v24 grch38.txt)\n- GENCODE v45 multi-exon mask by row transcript (Feature / ENST, acceptor vs donor, strand-aware, excluding TSS/TES)\n- GENCODE v45 multi-exon mask by gene exon union (Gene / ENSG)\n\nMeasure how counts above standard thresholds (0.2, 0.5, 0.8) change overall, by gene and by genomic region (supporting Mario's thesis threshold analysis), how many genuine multi-exon losses literal -M 1 zeroes out, and where Feature vs Gene diverge (alternative isoforms).\n\nDone when: a reproducible script and concise summary report quantify the differences and settle Feature vs Gene (and column naming) for the implementation task.",
+      "notes": [
+        {
+          "at": "2026-11-27T12:49:53Z",
+          "by": "gemini",
+          "text": "Plan: inspect existing annotated tables (thesis_bands_20261126, b2_splicevardb_20261123, b1_clinvar_cardiac_20261112, F1830_union_avi) and gencode.v45 GTF, write a reproducible local script comparing raw vs literal -M 1 vs GENCODE v45 multi-exon (Feature vs Gene), run it, and record results + recommendation in a walkthrough."
+        },
+        {
+          "at": "2026-11-27T12:57:39Z",
+          "by": "gemini",
+          "text": "Evaluated raw (mask=0), literal SpliceAI -M 1 (grch38.txt), and GENCODE v45 multi-exon masking by Feature (ENST) vs Gene (ENSG union) on three existing annotated tables: thesis_bands_20261126 (31,572 canonical rows), b2_splicevardb_20261123 (27,919 canonical rows; 13,373 experimentally labeled Splice-altering/Normal), and b1_clinvar_cardiac_20261112 (32,555 canonical rows).\n\nKey findings:\n- Clear winner: GENCODE v45 multi-exon by row transcript (Feature / ENST). On SpliceVarDB (n=13,373), gencode45_feature achieved the highest AUROC (0.9591 vs raw 0.9589, gencode45_gene 0.9570, literal -M 1 0.9561) and at >=0.2 cut 35 false positives vs raw (FP 186 -> 151) while recovering +51 true Splice-altering variants over literal -M 1 (TP 6,397 vs 6,346).\n- Why Feature beats Gene: on the 46 SpliceVarDB canonical disagreements at >=0.2, Feature>=0.2 & Gene<0.2 was 21/24 (87.5%) true Splice-altering (minor GENCODE isoforms caused Gene union to mask genuine cryptic gains), whereas Gene>=0.2 & Feature<0.2 was 13/22 (59.1%) Normal (losses of minor-isoform-only exons). Feature also keeps multi-transcript tables transcript-specific per row.\n- Why literal -M 1 fails at -d 4999: zeroes out 230 / 3,420 / 333 genuine multi-exon loss components (>=0.2) across the 3 datasets, dropping MAX below 0.2 for 25 / 145 / 40 canonical variants (61/80 = 76.3% experimentally confirmed Splice-altering on SpliceVarDB).\n- Verified 0-bp coordinate and strand alignment on b2_splicevardb (+ strand: 99.18% AL, 99.76% DL; - strand: 99.07% AL, 99.57% DL).\n\nDeliverables:\n- Reproducible script: src/tools/evaluate_spliceai_masking.py\n- Report and PR-06 column contract proposal: walkthrough/20261127_spliceai_5k_masking_evaluation.md (indexed in walkthrough/INDEX.md).\n\nCheck & decide: accept PR-05 and approve PR-06 if you agree with GENCODE v45 Feature-level masking and the proposed spliceai_custom_masked_{DS_*,MAX,status} columns."
+        }
+      ]
+    },
+    {
+      "id": "PR-06",
+      "title": "Add GENCODE v45 multi-exon masked SpliceAI 5k columns in parsing",
+      "state": "review",
+      "group": "PR",
+      "deps": ["PR-05"],
+      "at": "2026-11-27T12:38:35Z",
+      "by": "gemini",
+      "desc": "Keep SPLICEAI_ANNOTATE and annotation_cache permanently at mask=0 (document this design choice in src/python/annotate_spliceai.py and nextflow.config; no cache version_id change or recomputation). Derive masked SpliceAI 5k scores during parsing in parse_spliceai_custom using GENCODE v45 genomic exon boundaries (granularity Feature vs Gene decided in the evaluation task).\n\nScope:\n- Build and commit the GENCODE v45 genomic splice-boundary resource (same GTF as VEP 111 / Pangolin / transcript_exons) with its manifest.\n- Preserve spliceai_custom_* raw columns and SPLICE_MAX_UNIFIED unchanged; add explicit spliceai_custom_masked_* columns (preserving masked 0.0 vs not-covered NaN).\n- Add focused unit tests (strand, TSS/TES exclusion, multi-exon loss, annotated gain masking, missing transcript/gene), update column_dictionary.md, and write a Module 3 handoff note.\n\nDone when: tests pass locally, a small fixture reparses cleanly with the new columns, and the Module 3 handoff note is in place.",
+      "notes": [
+        {
+          "at": "2026-11-27T15:16:23Z",
+          "by": "claude",
+          "text": "Plan: build GENCODE v45 splice-boundary resource (+manifest) from the transcript_exons GTF, derive spliceai_custom_masked_* (Feature/ENST level, per PR-05) in parse_spliceai_custom, keep raw columns and SPLICE_MAX_UNIFIED untouched, document mask=0 design in annotate_spliceai.py and nextflow.config, add unit tests, column_dictionary, M3 handoff note, fixture reparse."
+        },
+        {
+          "at": "2026-11-27T15:19:23Z",
+          "by": "claude",
+          "text": "Deviation from the task text: I will NOT edit src/python/annotate_spliceai.py. annotation_cache hashes that file's git blob into the SpliceAI version_id (annotation_cache.py PREDICTORS['spliceai']['code']) and annotate_vcf.nf hashes it into the SPLICEAI_ANNOTATE task hash, so even a comment change would invalidate the score cache and force -resume reruns, which the task forbids. The mask=0 design note goes in nextflow.config (next to spliceai_distance) and in column_dictionary.md instead."
+        },
+        {
+          "at": "2026-11-27T15:37:24Z",
+          "by": "claude",
+          "text": "New tables get six extra columns, `spliceai_custom_masked_DS_AG/AL/DG/DL`, `_MAX` and `_status`. They are SpliceAI's gain/loss mask applied to every annotated splice site of each row's own GENCODE 45 transcript (Feature level, as PR-05 recommended). The raw `spliceai_custom_*` columns and `SPLICE_MAX_UNIFIED` are unchanged, and SpliceAI plus its score cache stay at mask=0, so nothing is recomputed.\n\nDecide / check:\n- **Deviation:** I did not edit `annotate_spliceai.py`. The score cache hashes that file into its version id and `-resume` hashes it into the SpliceAI task, so even a comment would have invalidated the cache. The mask=0 note is in `nextflow.config` (next to `spliceai_distance`), the column dictionary and the handoff note. `git diff` on that file and `spliceai.nf` is empty.\n- **Naming:** these values are not SpliceAI's `-M 1` and differ from Illumina's masked files. Docs say so. If you want a name that cannot be confused with `-M 1`, say so now: renaming later breaks Module 3 reads.\n- **Trade-off from PR-05, not re-run:** against raw, at >= 0.2 on SpliceVarDB, 35 fewer false positives but 33 fewer true positives; AUROC 0.9591 vs 0.9589. The handoff note says so; the masked score is not a clear gain over raw.\n- **Module 3 handoff:** `walkthrough/20261127_module3_masked_spliceai_columns.md` (indexed). Module 3 was only grepped read-only: no prefix selector would pick the columns up. A decision record in carve-platform is needed only if Module 3 starts reading them; not written.\n- **Dangling links:** the README and the handoff link PR-05's walkthrough, which is still untracked (gemini's files, left out of my commits). The same goes for its `INDEX.md` row.\n\nVerified locally (2026-11-27):\n- Equivalence with PR-05's `gencode45_feature` definition: 0 mismatches in all four scores and MAX on 794,307 scored rows (b2_splicevardb, thesis_bands, b1_clinvar_cardiac); all rows `masked`; no row had DS without DP.\n- `an_spliceai2_fixture` reparsed into scratch: raw columns equal the cluster table, `--chunk-rows 20` equals whole, 14 `masked` + 160 `not_covered`, and without the table every other column is identical.\n- New unit tests (16: strand, TSS/TES, multi-exon loss, annotated-gain masking, missing transcript/gene, chr prefix, builder) pass. Suite: the only failure is `test_tag_transcript_priority::test_streaming_parquet_equals_pandas_path` (pandas parquet metadata comparison; files untouched by this task); 3 end-to-end modules exit 5 without the `vcf_parser` env on the path and pass (6 tests) with it. I did not re-run the suite on the previous commit to prove the tag failure pre-exists.\n\nPending (cluster): `./run_annotate_vcf.sh -profile standard --input_vcf /data_lab_PGP/pipelines/annotation_pipeline_new/test_data/raw_vcfs/an_spliceai2_fixture.vcf.gz --run_id pr06_fixture`. It passes if `spliceai.cache_split.json` shows `68a43b063014889b` with 100% hits and the table has 14 `masked` / 160 `not_covered` rows with the raw columns equal to `an_spliceai2_fixture`.\n\nCommits 3e5e2e9 and 1140237, not pushed. New resource `resources/splice_boundaries.grch38.gencode45.tsv.gz` (11.6 MB, 252,930 transcripts, manifest beside it, same GTF sha256 as `transcript_exons`)."
+        }
+      ]
     }
   ]
 }
