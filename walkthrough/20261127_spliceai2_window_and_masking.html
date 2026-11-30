@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpliceAI2 window, coordinate convention, and masking evaluation</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #0f172a; --muted: #64748b; --border: #e2e8f0;
+    --card: #f8fafc; --accent: #1d4ed8; --accent-soft: #eff6ff;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--fg); background: var(--bg); max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; line-height: 1.55; }
+  h1 { font-size: 1.65rem; margin: 0 0 6px; }
+  h2 { font-size: 1.2rem; margin: 28px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 18px; }
+  .callout { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; margin: 14px 0 22px; }
+  .callout ul { margin: 6px 0 0; padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; font-size: 0.88rem; }
+  th, td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--card); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.highlight { background: #eff6ff; }
+  .muted { color: var(--muted); font-size: 0.82rem; }
+  code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.86em; }
+  .fig { margin: 16px 0 22px; }
+  pre { background: var(--card); border: 1px solid var(--border); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 0.82rem; }
+</style>
+</head>
+<body>
+<h1>SpliceAI2: window, coordinate convention, and masking evaluation</h1>
+<div class="meta">Run date: 2026-11-27T22:42:24+01:00 &middot; Git HEAD: <code>aae87e4</code> &middot; Script: <code>src/tools/evaluate_spliceai2_masking.py</code></div>
+
+<div class="callout">
+  <strong>Key conclusions</strong>
+  <ul>
+    <li><strong>Window:</strong> SpliceAI2 uses a <code>196,608 bp</code> input sequence context and scores delta effects across a fixed central <code>65,536 bp</code> window (<code>SpliceAI2_DP_* ∈ [-32,768, +32,767] bp</code>, ~±32.8 kb), compared to <code>±4,999 bp</code> in our custom SpliceAI v1 run.</li>
+    <li><strong>Masking:</strong> Precomputed scores are <code>raw</code> (unmasked), with no internal <code>-M 1</code> nearest-exon bug. Unlike SpliceAI v1 5k (where masking removed ~12% of calls and improved SpliceVarDB precision), unannotated losses in SpliceAI2 are virtually absent (99.9%–100% of <code>AL/DL ≥ 0.25</code> already land on GENCODE v45 splice sites), and post-hoc masking slightly <em>reduces</em> SpliceVarDB F1 by dropping more experimentally confirmed <code>Splice-altering</code> variants than <code>Normal</code> false positives. <strong>Keep <code>SpliceAI2_*</code> raw.</strong></li>
+    <li><strong>Coordinate convention (±1 bp):</strong> Verified on 100.0% of canonical losses (<code>AL/DL ≥ 0.5</code>), <code>SpliceAI2_DP_*</code> points to the <strong>intronic</strong> base of the splice junction (<code>-1</code> of AG acceptor, <code>+1</code> of GT donor), whereas SpliceAI v1 (<code>spliceai_custom_DP_*</code>) and GENCODE exon coordinates use the <strong>exonic</strong> base. Naive 0-bp lookup against GENCODE exon boundaries yields 0% matches.</li>
+  </ul>
+</div>
+
+<h2>1. Prediction window and long-range tail</h2>
+<p>Across all three Module 2 tables, <code>SpliceAI2_DP_*</code> spans <code>[-32,768, +32,767] bp</code>. Most high-scoring components remain proximal, but SpliceAI2 does emit non-trivial scores beyond SpliceAI 5k's <code>±4,999 bp</code> cutoff.</p>
+<div class="fig"><svg viewBox="0 0 760 250" width="100%" role="img" aria-label="Distance distribution of SpliceAI2 hits on b2_splicevardb" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+<rect x="0" y="0" width="760" height="250" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="20" y="24" font-size="13.5" font-weight="700" fill="#0f172a">Distance |SpliceAI2_DP| of predicted components in b2_splicevardb (window ±32,768 bp)</text>
+<rect x="520" y="13" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="537" y="23" font-size="11" fill="#334155">DS ≥ 0.10</text>
+<rect x="615" y="13" width="12" height="12" rx="2" fill="#1d4ed8"/>
+<text x="632" y="23" font-size="11" fill="#334155">DS ≥ 0.25</text>
+<line x1="60" y1="204.0" x2="740" y2="204.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="52" y="208.0" text-anchor="end" font-size="10" fill="#64748b">0</text>
+<line x1="60" y1="163.5" x2="740" y2="163.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="52" y="167.5" text-anchor="end" font-size="10" fill="#64748b">5,519</text>
+<line x1="60" y1="123.0" x2="740" y2="123.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="52" y="127.0" text-anchor="end" font-size="10" fill="#64748b">11,038</text>
+<line x1="60" y1="82.5" x2="740" y2="82.5" stroke="#e2e8f0" stroke-width="1"/>
+<text x="52" y="86.5" text-anchor="end" font-size="10" fill="#64748b">16,558</text>
+<line x1="60" y1="42.0" x2="740" y2="42.0" stroke="#e2e8f0" stroke-width="1"/>
+<text x="52" y="46.0" text-anchor="end" font-size="10" fill="#64748b">22,077</text>
+<rect x="78.4" y="42.0" width="36.3" height="162.0" rx="2" fill="#3b82f6"/>
+<text x="96.5" y="38.0" text-anchor="middle" font-size="9.5" fill="#1e293b">22,077</text>
+<rect x="118.7" y="68.4" width="36.3" height="135.6" rx="2" fill="#1d4ed8"/>
+<text x="136.8" y="64.4" text-anchor="middle" font-size="9.5" fill="#1e293b">18,485</text>
+<text x="116.7" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">0-50 bp</text>
+<rect x="191.7" y="144.0" width="36.3" height="60.0" rx="2" fill="#3b82f6"/>
+<text x="209.9" y="140.0" text-anchor="middle" font-size="9.5" fill="#1e293b">8,172</text>
+<rect x="232.0" y="163.3" width="36.3" height="40.7" rx="2" fill="#1d4ed8"/>
+<text x="250.1" y="159.3" text-anchor="middle" font-size="9.5" fill="#1e293b">5,551</text>
+<text x="230.0" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">51-250 bp</text>
+<rect x="305.1" y="200.1" width="36.3" height="3.9" rx="2" fill="#3b82f6"/>
+<text x="323.2" y="196.1" text-anchor="middle" font-size="9.5" fill="#1e293b">532</text>
+<rect x="345.3" y="202.0" width="36.3" height="2.0" rx="2" fill="#1d4ed8"/>
+<text x="363.5" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">145</text>
+<text x="343.3" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">251-1k bp</text>
+<rect x="418.4" y="201.5" width="36.3" height="2.5" rx="2" fill="#3b82f6"/>
+<text x="436.5" y="197.5" text-anchor="middle" font-size="9.5" fill="#1e293b">336</text>
+<rect x="458.7" y="202.0" width="36.3" height="2.0" rx="2" fill="#1d4ed8"/>
+<text x="476.8" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">51</text>
+<text x="456.7" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">1k-5k bp</text>
+<rect x="531.7" y="202.0" width="36.3" height="2.0" rx="2" fill="#3b82f6"/>
+<text x="549.9" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">49</text>
+<rect x="572.0" y="202.0" width="36.3" height="2.0" rx="2" fill="#1d4ed8"/>
+<text x="590.1" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">6</text>
+<text x="570.0" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">5k-10k bp</text>
+<rect x="645.1" y="202.0" width="36.3" height="2.0" rx="2" fill="#3b82f6"/>
+<text x="663.2" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">84</text>
+<rect x="685.3" y="202.0" width="36.3" height="2.0" rx="2" fill="#1d4ed8"/>
+<text x="703.5" y="198.0" text-anchor="middle" font-size="9.5" fill="#1e293b">8</text>
+<text x="683.3" y="222" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">>10k bp</text>
+<text x="380.0" y="242" text-anchor="middle" font-size="10.5" fill="#64748b">Bins 5k-10k and &gt;10k lie beyond SpliceAI 5k (-d 4999) reach</text>
+</svg></div>
+<table>
+  <thead><tr><th>Dataset</th><th class="num">Component DS</th><th class="num">Total components</th><th class="num">|DP| &gt; 5 kb</th><th class="num">|DP| &gt; 10 kb</th><th class="num">Max |DP|</th></tr></thead>
+  <tbody><tr><td>thesis_bands</td><td class='num'>≥ 0.1</td><td class='num'>1,271</td><td class='num'>2</td><td class='num'>0</td><td class='num'>5,801 bp</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.25</td><td class='num'>742</td><td class='num'>0</td><td class='num'>0</td><td class='num'>299 bp</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.5</td><td class='num'>288</td><td class='num'>0</td><td class='num'>0</td><td class='num'>219 bp</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.1</td><td class='num'>31,250</td><td class='num'>133</td><td class='num'>84</td><td class='num'>31,944 bp</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.25</td><td class='num'>24,246</td><td class='num'>14</td><td class='num'>8</td><td class='num'>22,193 bp</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.5</td><td class='num'>18,728</td><td class='num'>1</td><td class='num'>0</td><td class='num'>7,024 bp</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.1</td><td class='num'>2,247</td><td class='num'>57</td><td class='num'>54</td><td class='num'>31,848 bp</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.25</td><td class='num'>1,494</td><td class='num'>0</td><td class='num'>0</td><td class='num'>1,116 bp</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.5</td><td class='num'>1,086</td><td class='num'>0</td><td class='num'>0</td><td class='num'>288 bp</td></tr></tbody>
+</table>
+
+<h2>2. Intronic vs exonic ±1 bp coordinate convention</h2>
+<p>Both SpliceAI v1 and SpliceAI2 report <code>DP</code> in signed genomic coordinates (<code>site = POS + DP</code> regardless of strand). However, SpliceAI2 anchors predictions on the intronic dinucleotide edge (<code>-1</code> for acceptor, <code>+1</code> for donor), whereas SpliceAI v1 anchors on the adjacent exonic base (<code>exon_start</code> / <code>exon_end</code>).</p>
+<div class="fig"><svg viewBox="0 0 860 320" width="100%" role="img" aria-label="SpliceAI v1 vs SpliceAI2 splice site coordinate convention on plus and minus strands" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <rect x="0" y="0" width="860" height="320" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="20" y="28" font-size="14" font-weight="700" fill="#0f172a">Exon-intron boundary convention: SpliceAI v1 (exonic base) vs SpliceAI2 (intronic base)</text>
+  <text x="20" y="46" font-size="11.5" fill="#475569">Both models use genomic DP (predicted_site = POS + DP). The ±1 bp offset comes solely from which side of the junction is labeled.</text>
+
+  <!-- Plus strand -->
+  <text x="20" y="78" font-size="12.5" font-weight="700" fill="#1e293b">Plus strand (+)  5' → 3' (genomic coordinates increase left → right)</text>
+  <line x1="30" y1="120" x2="830" y2="120" stroke="#94a3b8" stroke-width="2"/>
+  <rect x="255" y="96" width="350" height="48" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="430" y="124" text-anchor="middle" font-size="13" font-weight="700" fill="#1d4ed8">EXON  [exon_start ... exon_end]</text>
+  <text x="115" y="112" text-anchor="middle" font-size="11.5" fill="#64748b">upstream intron (...AG)</text>
+  <text x="735" y="112" text-anchor="middle" font-size="11.5" fill="#64748b">downstream intron (GT...)</text>
+
+  <!-- Plus acceptor markers -->
+  <rect x="219" y="102" width="32" height="36" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+  <text x="235" y="124" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">-1 G</text>
+  <rect x="257" y="102" width="34" height="36" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+  <text x="274" y="124" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">start</text>
+  <text x="205" y="158" text-anchor="end" font-size="11" font-weight="600" fill="#b45309">SpliceAI2 Acc</text>
+  <text x="285" y="158" text-anchor="start" font-size="11" font-weight="600" fill="#15803d">SpliceAI v1 Acc</text>
+  <text x="255" y="174" text-anchor="middle" font-size="10.5" fill="#334155">exon_start = POS + DP_A + 1</text>
+
+  <!-- Plus donor markers -->
+  <rect x="569" y="102" width="34" height="36" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+  <text x="586" y="124" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">end</text>
+  <rect x="609" y="102" width="32" height="36" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+  <text x="625" y="124" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">+1 G</text>
+  <text x="575" y="158" text-anchor="end" font-size="11" font-weight="600" fill="#15803d">SpliceAI v1 Don</text>
+  <text x="635" y="158" text-anchor="start" font-size="11" font-weight="600" fill="#b45309">SpliceAI2 Don</text>
+  <text x="605" y="174" text-anchor="middle" font-size="10.5" fill="#334155">exon_end = POS + DP_D - 1</text>
+
+  <!-- Minus strand -->
+  <line x1="20" y1="190" x2="840" y2="190" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="20" y="212" font-size="12.5" font-weight="700" fill="#1e293b">Minus strand (-)  3' ← 5' (transcription right → left; genomic coordinates still left → right)</text>
+  <line x1="30" y1="254" x2="830" y2="254" stroke="#94a3b8" stroke-width="2"/>
+  <rect x="255" y="230" width="350" height="48" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="430" y="258" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">EXON  [exon_start ... exon_end]</text>
+  <text x="115" y="246" text-anchor="middle" font-size="11.5" fill="#64748b">downstream intron (GT on -)</text>
+  <text x="735" y="246" text-anchor="middle" font-size="11.5" fill="#64748b">upstream intron (AG on -)</text>
+
+  <!-- Minus donor (left side!) -->
+  <rect x="219" y="236" width="32" height="36" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+  <text x="235" y="258" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">+1</text>
+  <rect x="257" y="236" width="34" height="36" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+  <text x="274" y="258" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">start</text>
+  <text x="205" y="292" text-anchor="end" font-size="11" font-weight="600" fill="#b45309">SpliceAI2 Don</text>
+  <text x="285" y="292" text-anchor="start" font-size="11" font-weight="600" fill="#15803d">SpliceAI v1 Don</text>
+  <text x="255" y="308" text-anchor="middle" font-size="10.5" fill="#334155">exon_start = POS + DP_D + 1</text>
+
+  <!-- Minus acceptor (right side!) -->
+  <rect x="569" y="236" width="34" height="36" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+  <text x="586" y="258" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">end</text>
+  <rect x="609" y="236" width="32" height="36" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+  <text x="625" y="258" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">-1</text>
+  <text x="575" y="292" text-anchor="end" font-size="11" font-weight="600" fill="#15803d">SpliceAI v1 Acc</text>
+  <text x="635" y="292" text-anchor="start" font-size="11" font-weight="600" fill="#b45309">SpliceAI2 Acc</text>
+  <text x="605" y="308" text-anchor="middle" font-size="10.5" fill="#334155">exon_end = POS + DP_A - 1</text>
+</svg></div>
+<table>
+  <thead><tr><th>Component &amp; strand (<code>b2_splicevardb</code>)</th><th class="num">n (DS ≥ 0.5)</th><th class="num">0-bp GENCODE hit</th><th class="num">±1 bp shifted hit</th><th class="num">Shift to exon edge</th><th class="num"><code>s2_DP − s1_DP</code> match</th></tr></thead>
+  <tbody><tr><td>Acceptor loss (AL ≥ 0.5), + strand</td><td class='num'>3,675</td><td class='num'>0 (0.0%)</td><td class='num'><strong>3,675 (100.0%)</strong></td><td class='num'>+1 bp</td><td class='num'>1,575 / 1,581 (-1 bp)</td></tr><tr><td>Acceptor loss (AL ≥ 0.5), − strand</td><td class='num'>3,279</td><td class='num'>0 (0.0%)</td><td class='num'><strong>3,279 (100.0%)</strong></td><td class='num'>-1 bp</td><td class='num'>1,386 / 1,405 (+1 bp)</td></tr><tr><td>Donor loss (DL ≥ 0.5), + strand</td><td class='num'>3,339</td><td class='num'>0 (0.0%)</td><td class='num'><strong>3,339 (100.0%)</strong></td><td class='num'>-1 bp</td><td class='num'>1,389 / 1,392 (+1 bp)</td></tr><tr><td>Donor loss (DL ≥ 0.5), − strand</td><td class='num'>3,035</td><td class='num'>0 (0.0%)</td><td class='num'><strong>3,035 (100.0%)</strong></td><td class='num'>+1 bp</td><td class='num'>1,347 / 1,349 (-1 bp)</td></tr></tbody>
+</table>
+
+<h2>3. Raw vs GENCODE v45 masking impact</h2>
+<p>Using the verified ±1 bp conversion to GENCODE v45 exon edges, we evaluated three post-hoc masking definitions on one canonical row per scored variant (<code>Locus</code>, preferring transcripts matching <code>SpliceAI2_strand</code>, then <code>MANE_SELECT &gt; CANONICAL</code>): <code>gencode45_all</code> (any transcript on <code>chrom, strand</code>), <code>gencode45_gene</code> (row's <code>Gene/ENSG</code>), and <code>gencode45_feature</code> (row's <code>Feature/ENST</code>).</p>
+<table>
+  <thead><tr><th>Dataset</th><th>Strategy</th><th class="num">≥ 0.10</th><th class="num">≥ 0.25</th><th class="num">≥ 0.50</th></tr></thead>
+  <tbody><tr class="highlight"><td rowspan="4"><strong>thesis_bands</strong><br><span class="muted">n=30,547 canonical</span></td><td>raw (current)</td><td class='num'>694</td><td class='num'>439</td><td class='num'>216</td></tr><tr><td>gencode45_all</td><td class='num'>678 (-2.3%)</td><td class='num'>435</td><td class='num'>215</td></tr><tr><td>gencode45_gene (ENSG)</td><td class='num'>677 (-2.4%)</td><td class='num'>434</td><td class='num'>211</td></tr><tr><td>gencode45_feature (ENST)</td><td class='num'>675 (-2.7%)</td><td class='num'>434</td><td class='num'>211</td></tr><tr class="highlight"><td rowspan="4"><strong>b2_splicevardb</strong><br><span class="muted">n=49,380 canonical</span></td><td>raw (current)</td><td class='num'>14,900</td><td class='num'>12,900</td><td class='num'>11,073</td></tr><tr><td>gencode45_all</td><td class='num'>14,704 (-1.3%)</td><td class='num'>12,853</td><td class='num'>11,059</td></tr><tr><td>gencode45_gene (ENSG)</td><td class='num'>14,657 (-1.6%)</td><td class='num'>12,778</td><td class='num'>10,955</td></tr><tr><td>gencode45_feature (ENST)</td><td class='num'>14,662 (-1.6%)</td><td class='num'>12,783</td><td class='num'>10,962</td></tr><tr class="highlight"><td rowspan="4"><strong>b1_clinvar_cardiac</strong><br><span class="muted">n=31,247 canonical</span></td><td>raw (current)</td><td class='num'>1,224</td><td class='num'>835</td><td class='num'>685</td></tr><tr><td>gencode45_all</td><td class='num'>1,136 (-7.2%)</td><td class='num'>832</td><td class='num'>685</td></tr><tr><td>gencode45_gene (ENSG)</td><td class='num'>1,131 (-7.6%)</td><td class='num'>825</td><td class='num'>674</td></tr><tr><td>gencode45_feature (ENST)</td><td class='num'>1,126 (-8.0%)</td><td class='num'>821</td><td class='num'>674</td></tr></tbody>
+</table>
+
+<h3>Experimental ground-truth benchmark (<code>b2_splicevardb</code>)</h3>
+<div class="fig"><svg viewBox="0 0 760 220" width="100%" role="img" aria-label="SpliceAI2 raw vs masked F1 on SpliceVarDB" xmlns="http://www.w3.org/2000/svg" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+<rect x="0" y="0" width="760" height="220" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="20" y="24" font-size="13.5" font-weight="700" fill="#0f172a">SpliceVarDB benchmark (n = 24,055): masking SpliceAI2 drops more true positives than false positives</text>
+<text x="200" y="48" font-size="11.5" font-weight="700" fill="#334155">Threshold ≥ 0.10 (F1 &amp; TP / FP)</text>
+<text x="490" y="48" font-size="11.5" font-weight="700" fill="#334155">Threshold ≥ 0.25 (F1 &amp; TP / FP)</text>
+<text x="20" y="82" font-size="11.5" font-weight="600" fill="#0f172a">raw (current)</text>
+<rect x="200" y="70" width="141.3" height="18" rx="3" fill="#2563eb" opacity="0.88"/>
+<text x="347.3" y="83" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.9164</tspan> (10,996 / 253)</text>
+<rect x="490" y="70" width="91.8" height="18" rx="3" fill="#2563eb" opacity="0.88"/>
+<text x="587.8" y="83" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.8756</tspan> (9,992 / 84)</text>
+<text x="20" y="116" font-size="11.5" font-weight="600" fill="#0f172a">gencode45_all</text>
+<rect x="200" y="104" width="140.0" height="18" rx="3" fill="#64748b" opacity="0.88"/>
+<text x="346.0" y="117" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.9153</tspan> (10,948 / 225)</text>
+<rect x="490" y="104" width="90.2" height="18" rx="3" fill="#64748b" opacity="0.88"/>
+<text x="586.2" y="117" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.8743</tspan> (9,965 / 83)</text>
+<text x="20" y="150" font-size="11.5" font-weight="600" fill="#0f172a">gencode45_gene</text>
+<rect x="200" y="138" width="137.9" height="18" rx="3" fill="#0f766e" opacity="0.88"/>
+<text x="343.9" y="151" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.9136</tspan> (10,910 / 225)</text>
+<rect x="490" y="138" width="86.6" height="18" rx="3" fill="#0f766e" opacity="0.88"/>
+<text x="582.6" y="151" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.8713</tspan> (9,905 / 83)</text>
+<text x="20" y="184" font-size="11.5" font-weight="600" fill="#0f172a">gencode45_feature</text>
+<rect x="200" y="172" width="139.3" height="18" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="345.3" y="185" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.9147</tspan> (10,930 / 220)</text>
+<rect x="490" y="172" width="87.4" height="18" rx="3" fill="#d97706" opacity="0.88"/>
+<text x="583.4" y="185" font-size="10.5" fill="#1e293b"><tspan font-weight="700">0.8720</tspan> (9,916 / 80)</text>
+<text x="20" y="208" font-size="10.5" fill="#64748b">Bar width spans F1 = 0.80 to 0.94. Parentheses show (TP / FP) at each threshold.</text>
+</svg></div>
+<table>
+  <thead><tr><th>Strategy</th><th class="num">Threshold</th><th class="num">AUROC</th><th class="num">TP</th><th class="num">FP</th><th class="num">Sens</th><th class="num">Spec</th><th class="num">F1</th><th>Dropped vs raw</th></tr></thead>
+  <tbody><tr class="highlight"><td>raw (current)</td><td class='num'>≥ 0.1</td><td class='num'>0.9669</td><td class='num'>10,996</td><td class='num'>253</td><td class='num'>86.26%</td><td class='num'>97.76%</td><td class='num'><strong>0.9164</strong></td><td>—</td></tr><tr class="highlight"><td>raw (current)</td><td class='num'>≥ 0.25</td><td class='num'>0.9669</td><td class='num'>9,992</td><td class='num'>84</td><td class='num'>78.38%</td><td class='num'>99.26%</td><td class='num'><strong>0.8756</strong></td><td>—</td></tr><tr><td>gencode45_all</td><td class='num'>≥ 0.1</td><td class='num'>0.9677</td><td class='num'>10,948</td><td class='num'>225</td><td class='num'>85.88%</td><td class='num'>98.01%</td><td class='num'><strong>0.9153</strong></td><td>76 (48 SA / 28 Normal)</td></tr><tr><td>gencode45_all</td><td class='num'>≥ 0.25</td><td class='num'>0.9677</td><td class='num'>9,965</td><td class='num'>83</td><td class='num'>78.17%</td><td class='num'>99.27%</td><td class='num'><strong>0.8743</strong></td><td>28 (27 SA / 1 Normal)</td></tr><tr><td>gencode45_gene (ENSG)</td><td class='num'>≥ 0.1</td><td class='num'>0.9673</td><td class='num'>10,910</td><td class='num'>225</td><td class='num'>85.58%</td><td class='num'>98.01%</td><td class='num'><strong>0.9136</strong></td><td>114 (86 SA / 28 Normal)</td></tr><tr><td>gencode45_gene (ENSG)</td><td class='num'>≥ 0.25</td><td class='num'>0.9673</td><td class='num'>9,905</td><td class='num'>83</td><td class='num'>77.70%</td><td class='num'>99.27%</td><td class='num'><strong>0.8713</strong></td><td>88 (87 SA / 1 Normal)</td></tr><tr><td>gencode45_feature (ENST)</td><td class='num'>≥ 0.1</td><td class='num'>0.9678</td><td class='num'>10,930</td><td class='num'>220</td><td class='num'>85.74%</td><td class='num'>98.05%</td><td class='num'><strong>0.9147</strong></td><td>99 (66 SA / 33 Normal)</td></tr><tr><td>gencode45_feature (ENST)</td><td class='num'>≥ 0.25</td><td class='num'>0.9678</td><td class='num'>9,916</td><td class='num'>80</td><td class='num'>77.78%</td><td class='num'>99.29%</td><td class='num'><strong>0.8720</strong></td><td>80 (76 SA / 4 Normal)</td></tr></tbody>
+</table>
+
+<h3>Per-component annotated vs unannotated breakdown</h3>
+<table>
+  <thead><tr><th>Dataset</th><th class="num">DS</th><th>Component (mask trigger)</th><th class="num">n</th><th class="num">On annotated</th><th class="num">Off annotated</th><th class="num">Would mask</th></tr></thead>
+  <tbody><tr><td>thesis_bands</td><td class='num'>≥ 0.1</td><td>AG (gain on annotated)</td><td class='num'>184</td><td class='num'>13</td><td class='num'>171</td><td class='num'>13 (7.1%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.1</td><td>DG (gain on annotated)</td><td class='num'>248</td><td class='num'>16</td><td class='num'>232</td><td class='num'>16 (6.5%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.1</td><td>AL (loss off annotated)</td><td class='num'>410</td><td class='num'>398</td><td class='num'>12</td><td class='num'>12 (2.9%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.1</td><td>DL (loss off annotated)</td><td class='num'>429</td><td class='num'>426</td><td class='num'>3</td><td class='num'>3 (0.7%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.25</td><td>AG (gain on annotated)</td><td class='num'>110</td><td class='num'>1</td><td class='num'>109</td><td class='num'>1 (0.9%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.25</td><td>DG (gain on annotated)</td><td class='num'>125</td><td class='num'>10</td><td class='num'>115</td><td class='num'>10 (8.0%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.25</td><td>AL (loss off annotated)</td><td class='num'>220</td><td class='num'>218</td><td class='num'>2</td><td class='num'>2 (0.9%)</td></tr><tr><td>thesis_bands</td><td class='num'>≥ 0.25</td><td>DL (loss off annotated)</td><td class='num'>287</td><td class='num'>287</td><td class='num'>0</td><td class='num'>0 (0.0%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.1</td><td>AG (gain on annotated)</td><td class='num'>5,593</td><td class='num'>325</td><td class='num'>5,268</td><td class='num'>325 (5.8%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.1</td><td>DG (gain on annotated)</td><td class='num'>5,764</td><td class='num'>312</td><td class='num'>5,452</td><td class='num'>312 (5.4%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.1</td><td>AL (loss off annotated)</td><td class='num'>10,201</td><td class='num'>10,080</td><td class='num'>121</td><td class='num'>121 (1.2%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.1</td><td>DL (loss off annotated)</td><td class='num'>9,692</td><td class='num'>9,612</td><td class='num'>80</td><td class='num'>80 (0.8%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.25</td><td>AG (gain on annotated)</td><td class='num'>4,277</td><td class='num'>147</td><td class='num'>4,130</td><td class='num'>147 (3.4%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.25</td><td>DG (gain on annotated)</td><td class='num'>3,740</td><td class='num'>160</td><td class='num'>3,580</td><td class='num'>160 (4.3%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.25</td><td>AL (loss off annotated)</td><td class='num'>8,299</td><td class='num'>8,289</td><td class='num'>10</td><td class='num'>10 (0.1%)</td></tr><tr><td>b2_splicevardb</td><td class='num'>≥ 0.25</td><td>DL (loss off annotated)</td><td class='num'>7,930</td><td class='num'>7,923</td><td class='num'>7</td><td class='num'>7 (0.1%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.1</td><td>AG (gain on annotated)</td><td class='num'>370</td><td class='num'>30</td><td class='num'>340</td><td class='num'>30 (8.1%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.1</td><td>DG (gain on annotated)</td><td class='num'>405</td><td class='num'>41</td><td class='num'>364</td><td class='num'>41 (10.1%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.1</td><td>AL (loss off annotated)</td><td class='num'>742</td><td class='num'>687</td><td class='num'>55</td><td class='num'>55 (7.4%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.1</td><td>DL (loss off annotated)</td><td class='num'>730</td><td class='num'>715</td><td class='num'>15</td><td class='num'>15 (2.0%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.25</td><td>AG (gain on annotated)</td><td class='num'>215</td><td class='num'>5</td><td class='num'>210</td><td class='num'>5 (2.3%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.25</td><td>DG (gain on annotated)</td><td class='num'>254</td><td class='num'>20</td><td class='num'>234</td><td class='num'>20 (7.9%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.25</td><td>AL (loss off annotated)</td><td class='num'>469</td><td class='num'>466</td><td class='num'>3</td><td class='num'>3 (0.6%)</td></tr><tr><td>b1_clinvar_cardiac</td><td class='num'>≥ 0.25</td><td>DL (loss off annotated)</td><td class='num'>556</td><td class='num'>556</td><td class='num'>0</td><td class='num'>0 (0.0%)</td></tr></tbody>
+</table>
+
+<h2>4. Provenance &amp; reproducibility</h2>
+<pre>{
+  &quot;run_date&quot;: &quot;2026-11-27T22:42:24+01:00&quot;,
+  &quot;command&quot;: &quot;/home/mruizp/apps/miniforge3/bin/python3 src/tools/evaluate_spliceai2_masking.py --out-html walkthrough/20261127_spliceai2_window_and_masking.html --out-md walkthrough/20261127_spliceai2_window_and_masking.md&quot;,
+  &quot;git&quot;: {
+    &quot;head&quot;: &quot;aae87e4ccb607734be2418ff72db3a00a37f0da1&quot;,
+    &quot;short&quot;: &quot;aae87e4&quot;,
+    &quot;dirty_count&quot;: 7,
+    &quot;dirty_files&quot;: [
+      &quot;M walkthrough/INDEX.md&quot;,
+      &quot;?? src/tools/evaluate_spliceai2_masking.py&quot;,
+      &quot;?? src/tools/evaluate_spliceai_masking.py&quot;,
+      &quot;?? walkthrough/20261127_spliceai2_window_and_masking.html&quot;,
+      &quot;?? walkthrough/20261127_spliceai2_window_and_masking.md&quot;,
+      &quot;?? walkthrough/20261127_spliceai_5k_masking_evaluation.html&quot;,
+      &quot;?? walkthrough/20261127_spliceai_5k_masking_evaluation.md&quot;
+    ]
+  },
+  &quot;environment&quot;: {
+    &quot;python&quot;: &quot;3.10.12&quot;,
+    &quot;pandas&quot;: &quot;2.1.3&quot;,
+    &quot;numpy&quot;: &quot;1.26.2&quot;,
+    &quot;pyarrow&quot;: &quot;20.0.0&quot;
+  },
+  &quot;inputs&quot;: {
+    &quot;splice_boundaries&quot;: {
+      &quot;path&quot;: &quot;resources/splice_boundaries.grch38.gencode45.tsv.gz&quot;,
+      &quot;sha256&quot;: &quot;d9c56c5a16c482dc175a85ab3d5083bc31d372b774194d5c1700131c3d28171c&quot;,
+      &quot;n_transcripts&quot;: 252930,
+      &quot;n_genes&quot;: 63187
+    },
+    &quot;spliceai2_manifest&quot;: {
+      &quot;path&quot;: &quot;/data_lab_PGP/resources/annotation/spliceai2/MANIFEST.txt&quot;,
+      &quot;sha256&quot;: &quot;729c0aeb060de01bbd29d66acd11e13dba6b9d4aa9f352355307c240b1db4f81&quot;
+    },
+    &quot;thesis_bands&quot;: {
+      &quot;path&quot;: &quot;nf_work/annotation_out/thesis_bands_20261126/tables/thesis_bands_20261126.parsed.clean.pq&quot;,
+      &quot;size_bytes&quot;: 149222836,
+      &quot;mtime&quot;: &quot;2026-11-27T00:55:42+01:00&quot;,
+      &quot;scored_variants&quot;: 30547
+    },
+    &quot;b2_splicevardb&quot;: {
+      &quot;path&quot;: &quot;nf_work/annotation_out/b2_splicevardb_20261123/tables/b2_splicevardb_20261123.parsed.clean.pq&quot;,
+      &quot;size_bytes&quot;: 132804512,
+      &quot;mtime&quot;: &quot;2026-11-23T18:14:11+01:00&quot;,
+      &quot;scored_variants&quot;: 49380
+    },
+    &quot;b1_clinvar_cardiac&quot;: {
+      &quot;path&quot;: &quot;nf_work/annotation_out/b1_clinvar_cardiac_20261112/tables/b1_clinvar_cardiac_20261112.parsed.clean.pq&quot;,
+      &quot;size_bytes&quot;: 103350021,
+      &quot;mtime&quot;: &quot;2026-11-23T21:19:24+01:00&quot;,
+      &quot;scored_variants&quot;: 31247
+    }
+  }
+}</pre>
+</body>
+</html>

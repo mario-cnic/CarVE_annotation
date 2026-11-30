@@ -172,11 +172,12 @@ def version_identity(manifest: dict, predictor: str, repo_root: Path | None = No
     fai = ((fasta.get("sidecars") or {}).get(".fai") or {}).get("sha256")
     if not fasta.get("size_bytes") or not (fasta.get("sha256") or fai):
         raise CacheError("manifest has no FASTA identity (size and sha256 or .fai sha256)")
+    env = (ext.get("envs") or {}).get(spec["env"]) or {}
     ident = {
         "predictor": predictor,
         "fasta": {"size_bytes": fasta["size_bytes"], "sha256": fasta.get("sha256"), "fai_sha256": fai},
         "resources": {},
-        "env_fingerprint_sha256": ((ext.get("envs") or {}).get(spec["env"]) or {}).get("fingerprint_sha256"),
+        "env_fingerprint_sha256": env.get("fingerprint_sha256"),
         "distance": launch.get(spec["distance"]),
         "code": code_identity(repo_root or REPO_ROOT, commit, predictor),
     }
@@ -187,6 +188,8 @@ def version_identity(manifest: dict, predictor: str, repo_root: Path | None = No
         ident["resources"][r] = sha
     if not ident["env_fingerprint_sha256"]:
         raise CacheError(f"manifest has no env fingerprint for {spec['env']}")
+    if env.get("lock_sha256"):
+        ident["env_lock_sha256"] = env["lock_sha256"]
     if ident["distance"] in (None, ""):
         raise CacheError(f"manifest has no {spec['distance']}")
     ident["distance"] = str(ident["distance"])

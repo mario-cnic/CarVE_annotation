@@ -153,7 +153,7 @@
     {
       "id": "RP-01",
       "title": "Pin tool environments: first slice",
-      "state": "doing",
+      "state": "done",
       "group": "RP",
       "at": "2026-11-06T13:51:22Z",
       "by": "claude-code",
@@ -163,6 +163,31 @@
           "at": "2026-11-06T13:55:21Z",
           "by": "claude-code",
           "text": "Self-contained description (Mario: board informative)"
+        },
+        {
+          "at": "2026-11-30T14:25:47Z",
+          "by": "codex",
+          "text": "Mario approved /data_lab_PGP/resources/annotation/conda_envs/ in chat. Capture the deployed Conda builds and Python artifacts, install by lock digest, and verify parity on a small fixture."
+        },
+        {
+          "at": "2026-11-30T15:00:09Z",
+          "by": "codex",
+          "text": "Installed all three rebuildable linux-64 environments at the approved path. Use standard,locked_envs to select the hash-addressed builds and record their lock digests. Local checks: 475 tests passed, 21/21 Nextflow stub tasks completed per profile, and both real predictors plus bcftools/bgzip/tabix gave identical output for the two-allele fixture. Instructions and exact input identities: walkthrough/20261130_locked_annotation_envs.md."
+        },
+        {
+          "at": "2026-11-30T15:00:09Z",
+          "by": "codex",
+          "text": "Question: Can you run the two SGE fixture commands under Cluster verification in walkthrough/20261130_locked_annotation_envs.md and share the comparison result or output directory?"
+        },
+        {
+          "at": "2026-11-30T15:37:53Z",
+          "by": "codex",
+          "text": "Mario ran both SGE fixtures in /mnt/scratch/mruizp/rp01-fixture.H3Z4ieiR. Verified the two manifests, traces, VCFs and final TSV from the local mount. Both runs exited 0 and completed 21 tasks."
+        },
+        {
+          "at": "2026-11-30T15:37:53Z",
+          "by": "codex",
+          "text": "SpliceAI, Pangolin and genomics rebuild from repository lockfiles and run with standard,locked_envs. The SGE fixture produced byte-identical predictor and merged VCF records and a byte-identical final TSV (174 rows). The locked run recorded all three lock digests. Review the verification and run path in walkthrough/20261130_locked_annotation_envs.md."
         }
       ]
     },
@@ -349,7 +374,7 @@
     {
       "id": "PR-01",
       "title": "Decide the next predictor",
-      "state": "todo",
+      "state": "done",
       "group": "PR",
       "at": "2026-11-06T13:51:22Z",
       "by": "claude-code",
@@ -359,6 +384,21 @@
           "at": "2026-11-06T13:55:21Z",
           "by": "claude-code",
           "text": "Self-contained description (Mario: board informative)"
+        },
+        {
+          "at": "2026-11-28T09:20:57Z",
+          "by": "claude-code",
+          "text": "Plan: choose from the thesis inventory (Mario_thesis docs/MODELS.md), write the memo in walkthrough/, and propose one implementation task per candidate."
+        },
+        {
+          "at": "2026-11-28T09:20:58Z",
+          "by": "claude-code",
+          "text": "Mario (chat 2026-11-28): heart left ventricle is the AbSplice tissue (his reply to the recommendation)."
+        },
+        {
+          "at": "2026-11-28T09:23:21Z",
+          "by": "claude-code",
+          "text": "Elección: AbSplice primero, con ventrículo izquierdo (LV) como tejido principal (Mario lo aceptó el 2026-11-28). Memo: walkthrough/20261128_next_predictors.md (índice actualizado).\n- Orden propuesto (inferencia, no medida): AbSplice, NCBoost (único candidato para el hueco de UTR), popEVE, SQUIRLS (contraste entrenado con ClinVar), PrimateAI-3D (necesita acuerdo académico de Illumina), MMSplice.\n- Cada candidato es una tarea propuesta aparte: PR-07 a PR-12, dependientes de esta. Esperan tu aprobación en el tablero.\n- Licencias, tejidos y formato de AbSplice salen de resúmenes de búsqueda web, sin abrir el repositorio: confirmar en PR-07. Que la columna LV exista no está comprobado. Los scores precalculados cubren solo SNV.\n- SAI-10k-calc (citado en la descripción original) no se ha evaluado ni tiene tarea; decide si merece una.\n- Qué revisar: el orden del memo y la regla de tejido (LV primario; máximo entre tejidos solo como sensibilidad).\nFuente de la evidencia: Mario_thesis docs/MODELS.md (Kanvas F1-01)."
         }
       ]
     },
@@ -709,7 +749,7 @@
     {
       "id": "PR-06",
       "title": "Add GENCODE v45 multi-exon masked SpliceAI 5k columns in parsing",
-      "state": "review",
+      "state": "done",
       "group": "PR",
       "deps": ["PR-05"],
       "at": "2026-11-27T12:38:35Z",
@@ -732,6 +772,108 @@
           "text": "New tables get six extra columns, `spliceai_custom_masked_DS_AG/AL/DG/DL`, `_MAX` and `_status`. They are SpliceAI's gain/loss mask applied to every annotated splice site of each row's own GENCODE 45 transcript (Feature level, as PR-05 recommended). The raw `spliceai_custom_*` columns and `SPLICE_MAX_UNIFIED` are unchanged, and SpliceAI plus its score cache stay at mask=0, so nothing is recomputed.\n\nDecide / check:\n- **Deviation:** I did not edit `annotate_spliceai.py`. The score cache hashes that file into its version id and `-resume` hashes it into the SpliceAI task, so even a comment would have invalidated the cache. The mask=0 note is in `nextflow.config` (next to `spliceai_distance`), the column dictionary and the handoff note. `git diff` on that file and `spliceai.nf` is empty.\n- **Naming:** these values are not SpliceAI's `-M 1` and differ from Illumina's masked files. Docs say so. If you want a name that cannot be confused with `-M 1`, say so now: renaming later breaks Module 3 reads.\n- **Trade-off from PR-05, not re-run:** against raw, at >= 0.2 on SpliceVarDB, 35 fewer false positives but 33 fewer true positives; AUROC 0.9591 vs 0.9589. The handoff note says so; the masked score is not a clear gain over raw.\n- **Module 3 handoff:** `walkthrough/20261127_module3_masked_spliceai_columns.md` (indexed). Module 3 was only grepped read-only: no prefix selector would pick the columns up. A decision record in carve-platform is needed only if Module 3 starts reading them; not written.\n- **Dangling links:** the README and the handoff link PR-05's walkthrough, which is still untracked (gemini's files, left out of my commits). The same goes for its `INDEX.md` row.\n\nVerified locally (2026-11-27):\n- Equivalence with PR-05's `gencode45_feature` definition: 0 mismatches in all four scores and MAX on 794,307 scored rows (b2_splicevardb, thesis_bands, b1_clinvar_cardiac); all rows `masked`; no row had DS without DP.\n- `an_spliceai2_fixture` reparsed into scratch: raw columns equal the cluster table, `--chunk-rows 20` equals whole, 14 `masked` + 160 `not_covered`, and without the table every other column is identical.\n- New unit tests (16: strand, TSS/TES, multi-exon loss, annotated-gain masking, missing transcript/gene, chr prefix, builder) pass. Suite: the only failure is `test_tag_transcript_priority::test_streaming_parquet_equals_pandas_path` (pandas parquet metadata comparison; files untouched by this task); 3 end-to-end modules exit 5 without the `vcf_parser` env on the path and pass (6 tests) with it. I did not re-run the suite on the previous commit to prove the tag failure pre-exists.\n\nPending (cluster): `./run_annotate_vcf.sh -profile standard --input_vcf /data_lab_PGP/pipelines/annotation_pipeline_new/test_data/raw_vcfs/an_spliceai2_fixture.vcf.gz --run_id pr06_fixture`. It passes if `spliceai.cache_split.json` shows `68a43b063014889b` with 100% hits and the table has 14 `masked` / 160 `not_covered` rows with the raw columns equal to `an_spliceai2_fixture`.\n\nCommits 3e5e2e9 and 1140237, not pushed. New resource `resources/splice_boundaries.grch38.gencode45.tsv.gz` (11.6 MB, 252,930 transcripts, manifest beside it, same GTF sha256 as `transcript_exons`)."
         }
       ]
+    },
+    {
+      "id": "PR-07",
+      "title": "Add AbSplice (heart left ventricle) to Module 2",
+      "state": "review",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 1 (memo walkthrough/20261128_next_predictors.md). Adds tissue-specific aberrant-splicing scores (GTEx), which SpliceAI, Pangolin, SPiP, LaBranchoR and AVI do not have. Needed by the thesis task F1-04 (Mario_thesis).\n\nScope: use the precomputed hg38 SNV scores (Zenodo, 49 tissues, about 24 GB) and annotate Heart - Left Ventricle as the primary column; the maximum across tissues only as a separate sensitivity column. First confirm the LV column exists and is non-missing for MYBPC3, TTN and FLNC. Precomputed scores cover SNVs only: decide how indels are handled (run the model, or leave `not_covered`, never 0). Read the repository LICENSE files (code MIT; models and scores CC BY-NC 4.0 per search summary, to confirm) and record the AbSplice and bundled SpliceAI terms.\n\nDone when: AbSplice columns are in the Module 2 table for a test VCF, with version, tissue, indel handling and licence in the README, and a walkthrough note.",
+      "notes": [
+        {
+          "at": "2026-11-29T11:13:17Z",
+          "by": "claude",
+          "text": "Plan: worktree .claude/worktrees/pr-07-absplice (branch pr-07-absplice). 1) read AbSplice repo LICENSE and Zenodo record, confirm LV column and SNV-only coverage; 2) look at how existing predictors (SpliceAI cache, PR-06 columns) plug into the pipeline; 3) design and implement the connector; 4) tests, README, walkthrough."
+        },
+        {
+          "at": "2026-11-29T11:15:13Z",
+          "by": "claude",
+          "text": "Checked 2026-11-29 (sources: github.com/gagneurlab/absplice README and example/workflow/config.yaml, read raw; Zenodo record 6408331 v4 read through a fetch agent because curl from this host gets 403).\nFACT: Zenodo v4 (2024-03-06) has two zips: AbSplice_DNA_hg38_snvs.zip (21.7 GB, all scores) and AbSplice_DNA_hg38_snvs_high_scores.zip (2.5 GB, only scores above the 0.01/0.05/0.2 cutoffs; the only one with the AbSplice_DNA_max column). Columns chrom, pos, ref, alt, gene_id (Ensembl), AbSplice_DNA_{tissue}, delta_logit_psi_{tissue}, delta_psi_{tissue}, splice_site_is_expressed_{tissue}, delta_score. 'All possible SNVs', 19,713 protein-coding genes. Tissue name in the AbSplice config: Heart_Left_Ventricle (so LV exists as a tissue; the column name inside the zip is not yet seen).\nNOT STATED by the record: file format inside the zips, chr prefix, 1-based or 0-based, GENCODE/Ensembl release, versioned gene_id, meaning of an absent variant. Precomputed set covers only the 19,713 protein-coding genes, so a variant outside them or an indel must be not_covered (never 0).\nLICENCE CONFLICT: Zenodo metadata says CC BY 4.0, but the same page says it includes SpliceAI scores (academic / not-for-profit only) and the GitHub README says models and scores are CC BY-NC 4.0. Treat as CC BY-NC 4.0 plus Illumina terms; fine for aggregates per band, not for redistributing per-variant scores. LICENSE files of the repo still to read (README links license/MIT.txt and license/CC_BY_NC_4.0.txt).\nWork so far: worktree .claude/worktrees/pr-07-absplice, branch pr-07-absplice from aae87e4 (no code yet). kanvas.json is only touched from the main checkout."
+        },
+        {
+          "at": "2026-11-29T11:15:13Z",
+          "by": "claude",
+          "text": "Question: Can I download AbSplice_DNA_hg38_snvs_high_scores.zip (2.5 GB) into /data_lab_PGP/resources/annotation/absplice/ (new directory, 813 GB free) to read the real format, tissue column name and chr/position convention before writing the connector? curl from this host gets 403 from Zenodo, so you may need to download it yourself from another network (wget https://zenodo.org/records/6408331/files/AbSplice_DNA_hg38_snvs_high_scores.zip). The full 21.7 GB zip only if the high-scores one is not enough: the high-scores file lacks scores below 0.01, so a variant absent there is 'below 0.01 or not covered', not 0. Also confirm: indels stay not_covered in this task (running the model on indels is a separate cost decision)."
+        },
+        {
+          "at": "2026-11-29T11:19:37Z",
+          "by": "claude",
+          "text": "Answer from Mario 2026-11-29: (1) YES, download the 2.5 GB high-scores zip into /data_lab_PGP/resources/annotation/absplice/; (2) the full 21.7 GB zip is allowed if needed and must be kept, not deleted; (3) indels stay not_covered in this task. Proceeding."
+        },
+        {
+          "at": "2026-11-29T11:19:46Z",
+          "by": "claude",
+          "text": "Question: Zenodo returns 403 to this host on both the files URL and the API URL, so I cannot download the high-scores zip. Please download it from a network that works and tell me the path; I created the empty directory /data_lab_PGP/resources/annotation/absplice/ for it. Command: wget -c https://zenodo.org/records/6408331/files/AbSplice_DNA_hg38_snvs_high_scores.zip, then md5sum should be f64a124bf7f061e888c4e32b2da64d33. Until then PR-07 has no code."
+        },
+        {
+          "at": "2026-11-30T14:20:00Z",
+          "by": "gemini",
+          "text": "Downloaded AbSplice_DNA_hg38_snvs_high_scores.zip (2.4 GB) to /data_lab_PGP/resources/annotation/absplice/AbSplice_DNA_hg38_snvs_high_scores.zip; MD5 verified exact match f64a124bf7f061e888c4e32b2da64d33. Resuming PR-07: inspecting real zip format, columns, coordinates, and MYBPC3/TTN/FLNC LV scores."
+        },
+        {
+          "at": "2026-11-30T14:33:26Z",
+          "by": "gemini",
+          "text": "Added AbSplice-DNA v4 (Heart Left Ventricle primary + max-across-tissues sensitivity) to Module 2's broad tier on branch `pr-07-absplice` (commit `b0f4787` in `.claude/worktrees/pr-07-absplice`).\n\nWhat changed:\n- Real-file check (Zenodo 6408331 v4, `AbSplice_DNA_hg38_snvs_high_scores.zip`, MD5 `f64a124bf7f061e888c4e32b2da64d33`): confirmed 1-based GRCh38 `chr`-prefixed coordinates (6/6 exact REF matches on `Homo_sapiens_assembly38.fasta`), 19,713 unversioned ENSG files under `score_cutoff=0.01/` (14,801 with `AbSplice_DNA_Heart_Left_Ventricle`, 4,912 without), and non-empty LV scores for MYBPC3 (2,921 rows), TTN (19,914 rows), and FLNC (2,828 rows).\n- Built tabix-indexed per-chromosome lookup at `/data_lab_PGP/resources/annotation/absplice/high_scores_v4_grch38/` (101 MB, 17,394,462 rows across 25 contigs, plus `covered_genes.tsv` and `manifest.json`) via `src/tools/prepare_absplice_scores.py`. Source zip untouched.\n- Added SpliceAI2-style lookup (`src/python/annotate_absplice.py`, `modules/local/absplice.nf`, wired in `workflows/broad_pass_whole.nf`, `workflows/merge_subworkflow.nf`, `modules/local/merge.nf`, `nextflow.config`, `annotate_vcf.nf`, `run_annotate_vcf.sh`) and own-gene ENSG parser (`load_absplice_genes`, `parse_absplice` in `src/python/parsing/modules/splicing.py`, wired in `filter_variants.py` and `modules/local/vcf_to_table.nf`).\n- Output columns: `AbSplice_LV` (primary), `AbSplice_max` (sensitivity), `AbSplice_status` (`scored`, `below_cutoff_or_absent`, `not_covered`, `gene_mismatch`; missing is never 0; indels stay `not_covered`). Multi-gene SNVs keep all `ENSG|lv|max` entries in `INFO/AbSplice` so each VEP row gets only its own unversioned ENSG and overlapping non-matching genes (e.g. `TTN-AS1`) get `gene_mismatch`.\n- Documented version, tissue, coordinates, MD5, multi-gene rule and CC BY-NC 4.0 + SpliceAI terms in `README.md`, `resources/column_dictionary.md`, `src/python/parsing/PROVENANCE.md`, and `walkthrough/20261129_absplice_pr07.md`.\n\nVerified locally:\n- `pytest -v tests/python/test_absplice.py tests/python/test_spliceai2.py tests/python/test_script_entrypoints.py`: 22 passed, 1 skipped (`vcf_parser` env).\n- `pytest -v tests/python/test_check_vcf_assembly.py tests/python/test_absplice.py`: 35 passed (added `AbSplice` to `PIPELINE_INFO_TAGS` in `check_vcf_assembly.py` to satisfy the merged-tag invariant).\n- Live `AbSpliceLookup` smoke test against `/data_lab_PGP/resources/annotation/absplice/high_scores_v4_grch38`: exact hits on MYBPC3 (`chr11` and bare `11`), TTN, and FLNC.\n- Nextflow syntax/config check: `nextflow run annotate_vcf.nf -profile local_dev --dump_params ...` exited 0.\n\nPending on cluster (HPC-only):\n- `./run_annotate_vcf.sh --input_vcf <fixture.vcf.gz> --run_id pr07_absplice_fixture --outdir /mnt/scratch/mruizp/pr07_absplice_fixture -profile standard`\n\nTo check before accepting/merging:\n- Confirm the three new columns (`AbSplice_LV`, `AbSplice_max`, `AbSplice_status`) and the `PIPELINE_INFO_TAGS` addition in `check_vcf_assembly.py`.\n- Add the `walkthrough/INDEX.md` row for `walkthrough/20261129_absplice_pr07.md` at merge time (left untouched on the branch as requested)."
+        },
+        {
+          "at": "2026-11-30T15:33:57Z",
+          "by": "gemini",
+          "text": "Cluster fixture run verified (2026-11-30 15:49): /mnt/scratch/mruizp/pr07_absplice_fixture/pr07_absplice_fixture/tables/pr07_absplice_fixture.parsed.clean.pq (243 rows x 601 cols). All four AbSplice_status states exercised: below_cutoff_or_absent=198, scored=21 (11:47328417-A-G in MADD ENSG00000110514, LV=0.002, max=0.011), not_covered=20, gene_mismatch=4 (same SNV on MYBPC3/ENSG00000283338/ENSR00000430067 -> NaN, no cross-gene bleed). Zero non-scored rows with non-null AbSplice_LV. absplice_scores_dir and absplice_genes (sha256 fe2cd965...) recorded in provenance.json."
+        }
+      ]
+    },
+    {
+      "id": "PR-08",
+      "title": "Add NCBoost (verify v2) to Module 2 for UTR and deep intron",
+      "state": "proposed",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 2. The thesis (Mario_thesis, F1-04) has no verified UTR-trained predictor in Module 2 or the predictor island; NCBoost (Caron et al. 2019, trained on 737 curated non-coding pathogenic variants) is the candidate.\n\nFirst: verify what 'NCBoost v2' (mentioned in the thesis TODO) is, whether precomputed hg38/GRCh38 scores exist, and the licence. Then add the scores for UTR and intronic variants.\n\nDone when: the version and licence are documented and NCBoost scores are in the Module 2 table for a test VCF, or a short note explains why it cannot be added."
+    },
+    {
+      "id": "PR-09",
+      "title": "Add popEVE (missense) to Module 2",
+      "state": "proposed",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 3 (Orenbuch et al. 2025, Nat Genet 57:3165, doi:10.1038/s41588-025-02400-1). Missense model that combines evolutionary and human population data on a proteome-wide scale; not in dbNSFP 4.8a (probably, to check).\n\nFirst: licence and whether precomputed per-variant scores exist for the cardiac transcripts (note the TTN transcript trap: scores must match the analysis transcript). Caveat for the thesis: population frequency enters the score, so it needs care when compared with label-free models.\n\nDone when: licence and availability are documented and the scores are annotated for a test VCF, or a short note explains the blocker."
+    },
+    {
+      "id": "PR-10",
+      "title": "Add SQUIRLS to Module 2 (ClinVar-trained contrast model)",
+      "state": "proposed",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 4. SQUIRLS (Danis et al. 2021) was trained on ClinVar (positives and negatives from the 2019-11-11 release), so the thesis would use it as a deliberate ClinVar-trained contrast for the model comparison and the ClinVar-leakage sensitivity analysis. Weak on SPiP's own benchmark (AUC 0.766).\n\nFirst: licence, GRCh38 data release, whether it handles indels, and whether the run can be done offline in the container.\n\nDone when: SQUIRLS scores are in the Module 2 table for a test VCF with version and licence documented, or a note explains the blocker."
+    },
+    {
+      "id": "PR-11",
+      "title": "Get PrimateAI-3D scores (needs Illumina academic agreement)",
+      "state": "proposed",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 5. dbNSFP 4.8a only carries the older PrimateAI score (do not label it PrimateAI-3D). PrimateAI-3D scores need a signed Illumina academic licence agreement with an institutional email, and cannot be redistributed, so the table must stay in group storage.\n\nThis task needs the human: Mario signs the agreement; then download the scores and annotate them.\n\nDone when: the agreement status is recorded and, if granted, PrimateAI-3D scores are annotated for a test VCF with the transcript used documented."
+    },
+    {
+      "id": "PR-12",
+      "title": "Evaluate adding MMSplice to Module 2 (lowest priority)",
+      "state": "proposed",
+      "group": "PR",
+      "deps": ["PR-01"],
+      "at": "2026-11-28T09:20:53Z",
+      "by": "claude-code",
+      "desc": "New predictor, priority 6. MMSplice (Cheng et al. 2019, Genome Biol 20:48) handles indels from a VCF, but AbSplice builds on its features, so the gain over AbSplice is probably small. Decide after AbSplice is in.\n\nDone when: a short comparison on real cohort variants (or a justified no-go) is written, with licence and runtime."
     }
   ]
 }

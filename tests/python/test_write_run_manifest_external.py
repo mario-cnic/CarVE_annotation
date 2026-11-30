@@ -145,6 +145,22 @@ def test_env_unreadable_is_none_not_guess(tmp_path):
     assert out["fingerprint_sha256"] is None and out["n_packages"] is None
 
 
+def test_locked_env_digest_survives_table_provenance(tmp_path):
+    digest = "a" * 64
+    make_env(tmp_path / "build", ["python-3.12.1-0_cpython"])
+    published = tmp_path / digest
+    published.symlink_to(tmp_path / "build", target_is_directory=True)
+    binary = published / "bin" / "python3"
+    marker = published / "annotation-env-lock.sha256"
+    marker.write_text(digest + "\n")
+    env = wrm.env_identity(str(binary))
+    assert env["lock_sha256"] == digest
+    launch = {"external_provenance": {"envs": {"pangolin_python": env}}}
+    assert wrm.compact_provenance(launch)["tools"]["envs"]["pangolin_python"]["lock_sha256"] == digest
+    marker.write_text("b" * 64 + "\n")
+    assert "lock_sha256" not in wrm.env_identity(str(binary))
+
+
 def test_launch_writes_external_provenance(tmp_path, monkeypatch):
     repo = tmp_path / "shared"
     repo.mkdir()

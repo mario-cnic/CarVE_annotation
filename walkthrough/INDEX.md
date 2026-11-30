@@ -4,7 +4,11 @@ One line per walkthrough, newest first (date = date in the file name). Add a lin
 
 | Date | File | Title |
 | --- | --- | --- |
+| 2026-11-30 | [20261130_locked_annotation_envs.md](./20261130_locked_annotation_envs.md) | Rebuildable environments for SpliceAI, Pangolin and VCF tools (RP-01) |
+| 2026-11-28 | [20261128_next_predictors.md](./20261128_next_predictors.md) | Next predictors for Module 2: choice and order (PR-01) |
+| 2026-11-27 | [20261127_spliceai2_window_and_masking.html](./20261127_spliceai2_window_and_masking.html) ([md](./20261127_spliceai2_window_and_masking.md)) | SpliceAI2: window, coordinate convention, and masking evaluation |
 | 2026-11-27 | [20261127_module3_masked_spliceai_columns.md](./20261127_module3_masked_spliceai_columns.md) | Module 3 handoff: masked SpliceAI 5k columns `spliceai_custom_masked_*` (PR-06) |
+| 2026-11-27 | [20261127_spliceai_5k_masking_evaluation.html](./20261127_spliceai_5k_masking_evaluation.html) ([md](./20261127_spliceai_5k_masking_evaluation.md)) | SpliceAI 5k (`-d 4999`) masking evaluation: raw vs literal `-M 1` vs GENCODE v45 multi-exon (`PR-05`) |
 | 2026-11-24 | [20261124_legacy_scoring_columns_removed.md](./20261124_legacy_scoring_columns_removed.md) | Module 2 no longer writes variant scores, tiers, ACMG tags or the Pangolin heart columns (SF-06, SF-07) |
 | 2026-11-24 | [20261124_nmd_at_premature_stop.md](./20261124_nmd_at_premature_stop.md) | NMD judged at the premature stop codon (SF-01) |
 | 2026-11-23 | [20261123_module3_site_an_and_spliceai2.md](./20261123_module3_site_an_and_spliceai2.md) | Module 3 handoff: gnomAD site AN for PM2 (SF-02) and SpliceAI2 columns (PR-03) |

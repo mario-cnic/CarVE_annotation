@@ -390,6 +390,11 @@ def env_identity(bin_path: str) -> dict:
     out["n_packages"] = len(names)
     out["n_pip_packages"] = len(pip_names)
     out["fingerprint_sha256"] = hashlib.sha256("\n".join(names + pip_names).encode()).hexdigest()
+    marker = env_dir / "annotation-env-lock.sha256"
+    if marker.is_file():
+        lock_sha256 = marker.read_text(encoding="ascii").strip()
+        if lock_sha256 == env_dir.name and re.fullmatch(r"[0-9a-f]{64}", lock_sha256):
+            out["lock_sha256"] = lock_sha256
     for n in names:
         pkg = n.rsplit("-", 2)[0] if n.count("-") >= 2 else n
         if pkg in KEY_ENV_PACKAGES:
@@ -527,7 +532,11 @@ def compact_provenance(launch: dict) -> dict:
     """Launch-time facts that identify what produced a table: run, code, parameters, input, databases,
     resources, tools. Shared by the stamp in the Parquet footer and the provenance file next to the table."""
     resources = launch.get("external_provenance", {}).get("resources", {})
-    envs = launch.get("external_provenance", {}).get("envs", {})
+    envs = {}
+    for name, identity in launch.get("external_provenance", {}).get("envs", {}).items():
+        envs[name] = {key: identity.get(key) for key in ("binary", "fingerprint_sha256", "key_packages")}
+        if "lock_sha256" in identity:
+            envs[name]["lock_sha256"] = identity["lock_sha256"]
     repo = launch.get("annotation_pipeline_repo", {})
     return {
         "schema_version": SCHEMA_VERSION,
@@ -542,9 +551,7 @@ def compact_provenance(launch: dict) -> dict:
         "databases": launch.get("databases"),
         "resources": {n: {k: r.get(k) for k in ("path", "size_bytes", "mtime_utc", "sha256", "hash_skipped")}
                       for n, r in resources.items()},
-        "tools": {**launch.get("tool_versions", {}), "nextflow_version": launch.get("nextflow_version"),
-                  "envs": {n: {k: e.get(k) for k in ("binary", "fingerprint_sha256", "key_packages")}
-                           for n, e in envs.items()}},
+        "tools": {**launch.get("tool_versions", {}), "nextflow_version": launch.get("nextflow_version"), "envs": envs},
         "full_manifest": "%s/%s" % (INFO_SUBDIR, "RUN_MANIFEST.json"),
     }
 

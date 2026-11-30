@@ -140,6 +140,7 @@ def test_version_identity_is_deterministic_and_skips_hidden_files(repo):
     (("external_provenance", "resources", "fasta", "sidecars", ".fai", "sha256"), "fai2"),
     (("external_provenance", "resources", "pangolin_db", "sha256"), "db2"),
     (("external_provenance", "envs", "pangolin_python", "fingerprint_sha256"), "env2"),
+    (("external_provenance", "envs", "pangolin_python", "lock_sha256"), "a" * 64),
     (("pangolin_distance",), "50"),
 ])
 def test_each_identity_field_changes_the_version(repo, path, value):

@@ -112,13 +112,13 @@ bash run_annotate_vcf.sh -profile standard \
 | `--table_chunk_rows` | `250000` | `TSV_TO_TABLE` reads the intermediate TSV this many rows at a time and never splits a variant's rows, so memory does not grow with the input; the table equals the whole-file read. Parquet output only (`tsv` output loads the TSV whole); `0` loads it whole |
 | `--genotypes` | `auto` | `auto` writes the long genotype table when the input has samples with GT; `off` skips it |
 | `--genotype_wide` | `false` | Also write `<run_id>.parsed.clean.withGT.<fmt>`: the main table plus `GT_<sample>` (HET/HOMALT/HOMREF/MISSING) and `GQ_/DP_/AD_<sample>` columns. Parquet only; joined in batches; fails above `--genotype_wide_max_samples` (default 10) or if any table row has no genotype row. On a WGS table (S223: 22.6 M rows × 591 columns) the output is as large as the final table |
-| `-profile` | `standard` | `standard` = SGE + Singularity (production). `local_dev` = local miniforge environments, for `-stub-run` testing only |
+| `-profile` | `standard` | `standard` = SGE + Singularity (production). Add `locked_envs` to use the pinned SpliceAI, Pangolin and VCF tools. `local_dev` = local execution for `-stub-run` testing |
 | `-work-dir <PATH>` | scratch under `standard` | Override the task work directory; use the original directory when resuming an older run |
 | `-resume` | off | Reuse cached tasks from the selected work directory and launch-directory cache |
 | `--annotation_cache_dir <DIR>` | `/data_lab_PGP/resources/annotation_cache` (`false` under `local_dev`) | SpliceAI/Pangolin score cache: sites already scored by the same predictor version are copied from it, only the rest are computed, and those are added to it. `false` turns it off. Needs the wrapper, which derives each version id from the run manifest; `-stub-run` never writes to it; see [the walkthrough](walkthrough/20261022_predictor_score_cache.md) |
 | `--annotation_cache_write` | `true` | `false` reads the cache without adding this run's sites |
 
-The launcher records in the manifest the params this exact command line resolves to (Nextflow itself evaluates the profile, `-c` files and `--param` values; MISC-42), and makes relative paths absolute from the directory you launch from. `-resume` reruns a step whose code changed: `annotate_vcf.nf` hashes the content of each process's scripts and small inputs read by path (`params.code_md5`, MISC-41). Large resources read by path (FASTA, Pangolin db, LaBranchoR BED, SPiP folder, VEP image, cache, plugins and their data) enter the task hash by path, size and modification time of every file (`params.resource_id`, MISC-44), what Nextflow itself uses for staged inputs: replacing one at the same path reruns the steps that read it. A change to the FASTA reruns everything, because the input check reads it and every step follows the check. Not covered: the conda environments (pinning them is a separate `TODO.md` item), and an edit that keeps a file's size and modification time.
+The launcher records in the manifest the params this exact command line resolves to (Nextflow itself evaluates the profile, `-c` files and `--param` values; MISC-42), and makes relative paths absolute from the directory you launch from. `-resume` reruns a step whose code changed: `annotate_vcf.nf` hashes the content of each process's scripts and small inputs read by path (`params.code_md5`, MISC-41). Large resources read by path (FASTA, Pangolin db, LaBranchoR BED, SPiP folder, VEP image, cache, plugins and their data) enter the task hash by path, size and modification time of every file (`params.resource_id`, MISC-44), what Nextflow itself uses for staged inputs: replacing one at the same path reruns the steps that read it. A change to the FASTA reruns everything, because the input check reads it and every step follows the check. The `locked_envs` profile puts the lock digest in each pinned executable's path, so a new lock changes the commands of tasks that use it. Updates inside the shared environments and resource edits that preserve both size and modification time are outside these task hashes.
 
 ### Two predictor tiers
 
@@ -187,7 +187,18 @@ Current runs publish beneath `nf_work/annotation_out/<run_id>/` into `annotation
 
 Nextflow uses `params.vep_sif` from `nextflow.config` (the separate VEP image under `/data_lab_PGP/resources/sif_images/vep.sif`). The former general-purpose image and definition are archived in the dated trash directory; they are not the active VEP container.
 
-### Option 2: Conda Environments (`/data_lab_PGP/shared/utils/conda_envs/`)
+### Locked Conda Environments (`standard,locked_envs`)
+
+On Linux x86-64, install the three environments with mamba, then select the profile when launching a fresh run.
+
+```bash
+bash resources/conda/install_locked_envs.sh
+bash run_annotate_vcf.sh -profile standard,locked_envs --input_vcf "$vcf" --run_id "$run_id"
+```
+
+The installer verifies the Conda and wheel artifact hashes and publishes each environment under `/data_lab_PGP/resources/annotation/conda_envs/<name>/<lock-sha256>/`. For a separate installation root, pass it as the installer's argument and launch with `--locked_env_root <path>`. Set `MAMBA_EXE` if mamba is outside `PATH`. The manifest records the lock digest with the environment fingerprint, and the score cache includes the digest in its version identity. The `standard` profile alone still runs from the shared environments. See the [RP-01 walkthrough](walkthrough/20261130_locked_annotation_envs.md) for the cluster fixture and scope.
+
+### Shared Conda Environments (`/data_lab_PGP/shared/utils/conda_envs/`)
 - **Data Science & Post-Processing**: `datasci/`
 - **Genomics & VCF Tools**: `genomics/`
 - **Coordinate Conversion & Liftover**: `liftover/`

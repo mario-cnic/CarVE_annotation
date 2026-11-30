@@ -92,8 +92,8 @@ params.code_md5 = [
     wide        : codeMd5([params.genotypes_wide_script, stampPy]),
     cache       : codeMd5([params.annotation_cache_script]),
 ]
-// Not covered: the conda envs (pinning them is a separate TODO item). Declared path inputs (gene BED, VCFs)
-// are hashed by Nextflow itself. The dump run of run_annotate_vcf.sh skips the walk.
+// The locked executables carry their lock digest in the path used in each task command.
+// Declared path inputs (gene BED, VCFs) are hashed by Nextflow itself. A params dump skips the walk.
 params.resource_id = params.dump_params ? [:] : [
     fasta       : resourceId([params.fasta]),
     pangolin    : resourceId([params.fasta, params.pangolin_db]),
@@ -119,6 +119,27 @@ include { TAG_TRANSCRIPT_PRIORITY } from './modules/local/tag_transcript_priorit
 include { EXTRACT_GENOTYPES; ADD_WIDE_GENOTYPES } from './modules/local/genotypes.nf'
 
 workflow {
+    if (params.locked_env_prefixes) {
+        def prefixes = params.locked_env_prefixes
+        prefixes.values().each { prefix ->
+            def marker = file("${prefix}/annotation-env-lock.sha256")
+            if (!marker.isFile() || marker.text.trim() != file(prefix).name) {
+                error "Locked environment unavailable at ${prefix}. Run resources/conda/install_locked_envs.sh first."
+            }
+        }
+        [python_spliceai: "${prefixes.spliceai}/bin/python3",
+         branchpointer_python: "${prefixes.spliceai}/bin/python3",
+         spliceai2_python: "${prefixes.spliceai}/bin/python3",
+         check_assembly_python: "${prefixes.spliceai}/bin/python3",
+         pangolin_python: "${prefixes.pangolin}/bin/python3",
+         bcftools: "${prefixes.genomics}/bin/bcftools",
+         tabix: "${prefixes.genomics}/bin/tabix",
+         bgzip: "${prefixes.genomics}/bin/bgzip"].each { param, expected ->
+            if (params[param].toString() != expected || !Files.isExecutable(file(expected))) {
+                error "The locked_envs profile requires --${param} to resolve to executable ${expected}."
+            }
+        }
+    }
     // run_annotate_vcf.sh reads the params this exact command line resolves to (profile, -c files, CLI
     // values and the config values derived from them) from here, then launches the real run.
     if (params.dump_params) {
