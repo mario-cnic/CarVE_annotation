@@ -21,7 +21,7 @@ try:
         SPLICING_COLUMNS, NEW_SPIP_COLUMNS, NEW_PANGOLIN_COLUMNS, NEW_BRANCHPOINT_COLUMNS,
         NEW_MAXENTSCAN_COLUMNS,
         parse_spip, decode_splicevault_prediction, parse_splicevault, parse_pangolin,
-        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
+        parse_branchpointer, parse_spliceai2, load_absplice_genes, parse_absplice, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
         build_spliceMAX, _extract_spliceai_details, _extract_spliceai_score,
     )
     from .modules.predictors import (
@@ -61,7 +61,7 @@ except ImportError:
         SPLICING_COLUMNS, NEW_SPIP_COLUMNS, NEW_PANGOLIN_COLUMNS, NEW_BRANCHPOINT_COLUMNS,
         NEW_MAXENTSCAN_COLUMNS,
         parse_spip, decode_splicevault_prediction, parse_splicevault, parse_pangolin,
-        parse_branchpointer, parse_spliceai2, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
+        parse_branchpointer, parse_spliceai2, load_absplice_genes, parse_absplice, parse_maxentscan, build_signed_intron_offset, parse_spliceai_custom, load_splice_boundaries,
         build_spliceMAX, _extract_spliceai_details, _extract_spliceai_score,
     )
     from modules.predictors import (
@@ -200,6 +200,13 @@ def argparsing() -> argparse.ArgumentParser:
              "columns); without it spliceai_custom_masked_status is not_annotated",
     )
     parser.add_argument(
+        "--absplice-genes",
+        type=str,
+        default=None,
+        help="AbSplice covered_genes.tsv (19,713 protein-coding ENSG IDs and LV SpliceMap flag); "
+             "separates below_cutoff_or_absent from not_covered",
+    )
+    parser.add_argument(
         "--skip_quality_filter",
         action="store_true",
         help="Skip quality filter, this may lead to false positives in the results",
@@ -320,6 +327,9 @@ def main(args: list[str] | None):
         "SpliceAI2_DP_DL",
         "SpliceAI2_strand",
         "SpliceAI2_status",
+        "AbSplice_LV",
+        "AbSplice_max",
+        "AbSplice_status",
         "MaxEntScan_ref",
         "MaxEntScan_alt",
         "MaxEntScan_diff",
@@ -445,6 +455,9 @@ def transform(data, args, state, pedigree, first_cols, coordinates=None):
     data = parse_pangolin(data)
     data = parse_branchpointer(data)
     data = parse_spliceai2(data)
+    if args.absplice_genes and "absplice_genes" not in state:
+        state["absplice_genes"] = load_absplice_genes(args.absplice_genes)
+    data = parse_absplice(data, covered_genes=state.get("absplice_genes"))
     data = parse_maxentscan(data)
     if args.transcript_exon_table and "transcript_exons" not in state:
         state["transcript_exons"] = load_transcript_exons(args.transcript_exon_table)

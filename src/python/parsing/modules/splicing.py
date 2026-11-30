@@ -51,6 +51,8 @@ SPLICEAI2_NUMERIC_COLUMNS = ["SpliceAI2_score", "SpliceAI2_DS_AG", "SpliceAI2_DS
                              "SpliceAI2_DS_DL", "SpliceAI2_DP_AG", "SpliceAI2_DP_AL", "SpliceAI2_DP_DG",
                              "SpliceAI2_DP_DL"]
 SPLICEAI2_COLUMNS = SPLICEAI2_NUMERIC_COLUMNS + ["SpliceAI2_strand", "SpliceAI2_status"]
+# AbSplice-DNA v4 precomputed SNV high-scores (Heart Left Ventricle primary + max-across-tissues sensitivity).
+ABSPLICE_COLUMNS = ["AbSplice_LV", "AbSplice_max", "AbSplice_status"]
 # LaBranchoR in silico mutagenesis (allele-aware, SNVs only; informational).
 LABRANCHOR_ISM_COLUMNS = ["LaBranchoR_ISM_d_best", "LaBranchoR_ISM_d_max", "LaBranchoR_ISM_dist",
                           "LaBranchoR_ISM_n_3pss", "LaBranchoR_ISM_status"]
@@ -464,6 +466,101 @@ def parse_spliceai2(data: pd.DataFrame):
             data[col] = pd.to_numeric(values, errors="raise").astype("float64")
     data["SpliceAI2_status"] = np.where(data["SpliceAI2_score"].notna(), "scored", "not_covered")
     logger.info(f"New column `SpliceAI2_status` created with value counts: {dict(data['SpliceAI2_status'].value_counts())}")
+    return data
+
+
+def load_absplice_genes(path: str) -> dict[str, bool]:
+    """Load AbSplice `covered_genes.tsv` (`gene_id`, `has_lv_column`, `n_variants`).
+
+    Returns `{unversioned_ensg: has_lv_column}` for the 19,713 protein-coding genes in Zenodo v4.
+    """
+    table = pd.read_csv(path, sep="\t", dtype=str)
+    for req in ("gene_id", "has_lv_column"):
+        if req not in table.columns:
+            raise ValueError(f"AbSplice covered_genes table {path} lacks required column {req}")
+    genes: dict[str, bool] = {}
+    for gid, has_lv in zip(table["gene_id"], table["has_lv_column"]):
+        clean_gid = str(gid).strip().split(".")[0]
+        genes[clean_gid] = str(has_lv).strip() in ("1", "true", "True")
+    return genes
+
+
+def _parse_absplice_entries(raw) -> dict[str, tuple[float, float]]:
+    """Parse `ENSG|lv|max` entries separated by `,` (VCF) or `&` (vcf_parser_pysam TSV) into `{unversioned_ensg: (lv, max)}`."""
+    entries: dict[str, tuple[float, float]] = {}
+    for item in re.split(r"[,&]", str(raw)):
+        item = item.strip()
+        if not item:
+            continue
+        parts = item.split("|")
+        if len(parts) != 3:
+            raise ValueError(f"Malformed AbSplice INFO entry: {item!r}")
+        gid = parts[0].strip().split(".")[0]
+        lv_s, mx_s = parts[1].strip(), parts[2].strip()
+        lv = np.nan if lv_s in ("", ".", "NA", "nan", "NaN") else float(lv_s)
+        mx = np.nan if mx_s in ("", ".", "NA", "nan", "NaN") else float(mx_s)
+        entries[gid] = (lv, mx)
+    return entries
+
+
+def parse_absplice(data: pd.DataFrame, covered_genes: dict[str, bool] | None = None):
+    """Parse AbSplice-DNA v4 INFO tag (`ENSG|lv|max,...`) onto each VEP transcript row by its own unversioned `Gene` ENSG.
+
+    Produces:
+    - `AbSplice_LV`: Heart_Left_Ventricle AbSplice-DNA score (primary; NaN when missing, never 0).
+    - `AbSplice_max`: max AbSplice-DNA score across GTEx tissues (sensitivity; NaN when missing, never 0).
+    - `AbSplice_status`:
+      - `scored`: biallelic SNV matched on the row's own unversioned ENSG with a non-missing LV score (including 0.0).
+      - `below_cutoff_or_absent`: biallelic SNV in a covered gene with LV SpliceMap coverage, absent from `score_cutoff=0.01`.
+      - `not_covered`: indel, multiallelic, gene outside the 19,713 covered genes, or covered gene lacking LV SpliceMap coverage.
+      - `gene_mismatch`: biallelic SNV present in AbSplice, but scored only against a different ENSG than the row's `Gene`.
+    """
+    if "AbSplice" not in data.columns:
+        logger.info("AbSplice column not found in data, skipping AbSplice parsing")
+        return data
+
+    def process_row(row):
+        ref, alt = _ref_alt(row)
+        is_snv = (
+            ref is not None
+            and alt is not None
+            and len(str(ref)) == 1
+            and len(str(alt)) == 1
+            and "," not in str(alt)
+            and str(ref).upper() in "ACGT"
+            and str(alt).upper() in "ACGT"
+        )
+        if not is_snv:
+            return (np.nan, np.nan, "not_covered")
+
+        raw_gene = row.get("Gene")
+        row_gene = "" if is_missing(raw_gene) else str(raw_gene).strip().split(".")[0]
+        raw_info = row.get("AbSplice")
+
+        if not is_missing(raw_info):
+            entries = _parse_absplice_entries(raw_info)
+            if row_gene and row_gene in entries:
+                lv_val, max_val = entries[row_gene]
+                if not np.isnan(lv_val):
+                    return (lv_val, max_val, "scored")
+                return (np.nan, max_val, "not_covered")
+            return (np.nan, np.nan, "gene_mismatch")
+
+        if covered_genes is not None:
+            has_lv = covered_genes.get(row_gene)
+            if has_lv is True:
+                return (np.nan, np.nan, "below_cutoff_or_absent")
+            return (np.nan, np.nan, "not_covered")
+
+        if row_gene.startswith("ENSG"):
+            return (np.nan, np.nan, "below_cutoff_or_absent")
+        return (np.nan, np.nan, "not_covered")
+
+    res = apply_rows(data, process_row, ["AbSplice", "Gene", "REF", "ALT", "Locus"], ABSPLICE_COLUMNS)
+    data["AbSplice_LV"] = pd.to_numeric(res["AbSplice_LV"], errors="raise").astype("float64")
+    data["AbSplice_max"] = pd.to_numeric(res["AbSplice_max"], errors="raise").astype("float64")
+    data["AbSplice_status"] = res["AbSplice_status"]
+    logger.info(f"New column `AbSplice_status` created with value counts: {dict(data['AbSplice_status'].value_counts())}")
     return data
 
 
