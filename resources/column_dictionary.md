@@ -40,6 +40,9 @@ The table below details all recent changes, column renames, and structural enhan
 | **SpliceAI2** | *N/A (New)* | `SpliceAI2_DP_AG`, `_DP_AL`, `_DP_DG`, `_DP_DL` | Integer | Position of that splice site relative to the variant. |
 | **SpliceAI2** | *N/A (New)* | `SpliceAI2_strand` | String | Strand of the gene scored; with genes on both strands, the higher-scoring one. |
 | **SpliceAI2** | *N/A (New)* | `SpliceAI2_status` | String | `scored` or `not_covered` (outside protein-coding genes, indel not in the population-observed set, or multiallelic); not_covered has no score, never 0. |
+| **AbSplice** | *N/A (New)* | `AbSplice_LV` | Float | AbSplice-DNA v4 (`AbSplice_DNA_Heart_Left_Ventricle`) precomputed SNV score (Zenodo 6408331 v4, `score_cutoff=0.01`, GRCh38 1-based `chr`-prefixed, 19,713 Ensembl protein-coding genes). Primary tissue column, matched strictly to the row's unversioned `Gene` ENSG. Informational; CC BY-NC 4.0 + SpliceAI academic/non-commercial terms (no per-variant redistribution). |
+| **AbSplice** | *N/A (New)* | `AbSplice_max` | Float | Maximum AbSplice-DNA score across GTEx tissues (`AbSplice_DNA_max`) for the row's own unversioned `Gene` ENSG. Sensitivity column only. |
+| **AbSplice** | *N/A (New)* | `AbSplice_status` | String | `scored` (SNV matched on row's ENSG with non-missing LV score, including 0.0), `below_cutoff_or_absent` (SNV in a covered gene with LV SpliceMap coverage, absent from `score_cutoff=0.01`), `not_covered` (indel, multiallelic, gene outside the 19,713, or gene without LV SpliceMap column), or `gene_mismatch` (SNV scored only against another ENSG, e.g. `TTN` vs `TTN-AS1`). Missing scores are never 0. |
 
 ---
 
@@ -105,6 +108,14 @@ The final cleaned variant tables (`.tsv`, `.xlsx`, `.pq` / `.parquet`) produced 
 - `LaBranchoR_status`: `scored` or `not_covered`.
 - `LaBranchoR_ISM_d_best`, `_d_max`, `_dist`, `_n_3pss`, `_status`: allele-aware LaBranchoR effect for SNVs, from the authors' in silico mutagenesis of GENCODE v19 introns (model on REF and ALT); variant-level (worst 3'SS), not matched to the row's transcript. Informational.
 - Removed 2026-11-05: `Branchpointer_prob` (a copy of `LaBranchoR_score`), `Branchpointer_U2_energy` (a constant -6.2), `Branchpoint_disrupted`, `Branchpoint_status`; Branchpointer was never run.
+
+### F1. AbSplice-DNA v4 (precomputed SNV high-scores, Heart Left Ventricle)
+- **Source & version**: `gagneurlab/absplice` v1.0.0, Zenodo record `6408331` v4 (2024-03-06), `AbSplice_DNA_hg38_snvs_high_scores.zip` (MD5 `f64a124bf7f061e888c4e32b2da64d33`), `score_cutoff=0.01`, 19,713 Ensembl protein-coding genes (Ensembl release not explicitly stated in the Zenodo v4 archive). GRCh38, 1-based `chr`-prefixed coordinates (verified against `Homo_sapiens_assembly38.fasta`). Indexed per chromosome by `src/tools/prepare_absplice_scores.py`.
+- `AbSplice_LV`: `AbSplice_DNA_Heart_Left_Ventricle` score for the row's own unversioned `Gene` ENSG (primary tissue column). Author recall cutoffs: `0.01` (low), `0.05` (medium), `0.2` (high).
+- `AbSplice_max`: `AbSplice_DNA_max` (maximum across all 49 GTEx tissues) for the row's own unversioned `Gene` ENSG (sensitivity column only).
+- `AbSplice_status`: `scored` (biallelic SNV matched on row's unversioned ENSG with non-missing LV score, including `0.0`), `below_cutoff_or_absent` (biallelic SNV in a covered gene with LV SpliceMap coverage, absent from `score_cutoff=0.01`), `not_covered` (indel, multiallelic, gene outside the 19,713, or covered gene lacking the LV SpliceMap column — in the latter case `AbSplice_LV` stays null while `AbSplice_max` is kept if scored in another tissue), or `gene_mismatch` (SNV present in AbSplice, but scored only against a different ENSG than the row's `Gene`, e.g. `TTN-AS1` overlapping `TTN`). Missing scores are never encoded as 0.
+- **Multi-gene variants**: VCF-stage lookup (`src/python/annotate_absplice.py`) preserves every matching `(ENSG, LV, max)` entry in `INFO/AbSplice`; `parse_absplice` selects only the row's own unversioned `Gene` ENSG.
+- **Licence**: code MIT; precomputed scores CC BY-NC 4.0 and inherit Illumina SpliceAI academic/non-commercial terms (per-band aggregates permitted; do not redistribute per-variant scores).
 
 ### F2. MaxEntScan (VEP plugin)
 - `MaxEntScan_ref`: Raw VEP-computed splice site strength score for the reference allele.

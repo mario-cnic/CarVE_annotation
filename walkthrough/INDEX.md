@@ -5,6 +5,7 @@ One line per walkthrough, newest first (date = date in the file name). Add a lin
 | Date | File | Title |
 | --- | --- | --- |
 | 2026-11-30 | [20261130_locked_annotation_envs.md](./20261130_locked_annotation_envs.md) | Rebuildable environments for SpliceAI, Pangolin and VCF tools (RP-01) |
+| 2026-11-29 | [20261129_absplice_pr07.md](./20261129_absplice_pr07.md) | AbSplice (heart left ventricle) in Module 2 (PR-07) |
 | 2026-11-28 | [20261128_next_predictors.md](./20261128_next_predictors.md) | Next predictors for Module 2: choice and order (PR-01) |
 | 2026-11-27 | [20261127_spliceai2_window_and_masking.html](./20261127_spliceai2_window_and_masking.html) ([md](./20261127_spliceai2_window_and_masking.md)) | SpliceAI2: window, coordinate convention, and masking evaluation |
 | 2026-11-27 | [20261127_module3_masked_spliceai_columns.md](./20261127_module3_masked_spliceai_columns.md) | Module 3 handoff: masked SpliceAI 5k columns `spliceai_custom_masked_*` (PR-06) |

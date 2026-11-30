@@ -49,7 +49,8 @@ PIPELINE_INFO_TAGS = ("SpliceAI", "Pangolin", "PangolinTissue", "SPiP", "LaBranc
                       "Branchpointer_prob", "Branchpointer_U2_energy", "Branchpoint_disrupted",
                       "LaBranchoR_ISM_d_best", "LaBranchoR_ISM_d_max", "LaBranchoR_ISM_dist", "LaBranchoR_ISM_n_3pss",
                       "SpliceAI2_score", "SpliceAI2_DS_AG", "SpliceAI2_DS_AL", "SpliceAI2_DS_DG", "SpliceAI2_DS_DL",
-                      "SpliceAI2_DP_AG", "SpliceAI2_DP_AL", "SpliceAI2_DP_DG", "SpliceAI2_DP_DL", "SpliceAI2_strand")
+                      "SpliceAI2_DP_AG", "SpliceAI2_DP_AL", "SpliceAI2_DP_DG", "SpliceAI2_DP_DL", "SpliceAI2_strand",
+                      "AbSplice")
 
 
 def resolve_contig(name, fasta_lengths):
